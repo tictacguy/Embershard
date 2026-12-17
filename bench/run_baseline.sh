@@ -26,6 +26,13 @@ ABLATION_MODEL="${ABLATION_MODEL-Llama-3.2-3B-Instruct-Q4_K_M.gguf}"
 [ -x "$BIN" ] || { echo "build bench_gx first: cmake --build build --target bench_gx"; exit 1; }
 [ -f "$TEXT" ] || { echo "run ./bench/fetch.sh first"; exit 1; }
 
+on_ac() { pmset -g batt | head -1 | grep -q "AC Power"; }
+if ! on_ac && [ -z "${ALLOW_BATTERY:-}" ]; then
+  echo "not on AC power: plug in the Mac (or set ALLOW_BATTERY=1 for a test run)" >&2
+  exit 1
+fi
+
+
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "chip: $(sysctl -n machdep.cpu.brand_string)"
@@ -42,6 +49,12 @@ ABLATION_MODEL="${ABLATION_MODEL-Llama-3.2-3B-Instruct-Q4_K_M.gguf}"
 : > "$OUT"
 
 run() {   # args passed to bench_gx; stdout appended, stderr dropped
+  # Stop cleanly if the Mac switches to battery mid-protocol: measurements on
+  # battery are not comparable, and a flat battery would kill the run anyway.
+  if ! on_ac && [ -z "${ALLOW_BATTERY:-}" ]; then
+    echo "switched to battery: stopping; results so far are in $OUT" >&2
+    exit 2
+  fi
   echo "▸ $*" >&2
   "$BIN" "$@" 2>/dev/null >> "$OUT" || echo "  FAILED: $*" >&2
   sleep "$COOL"

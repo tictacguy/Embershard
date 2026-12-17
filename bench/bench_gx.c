@@ -32,6 +32,7 @@
 #include "es_gx.h"
 #include "llama.h"
 
+#include <IOKit/ps/IOPowerSources.h>
 #include <mach/mach.h>
 #include <math.h>
 #include <stdio.h>
@@ -55,6 +56,20 @@ static double peak_footprint_mib(void) {
 // 1-minute load average: recorded with every measurement so runs made on a
 // busy machine can be recognised.
 static double load1(void) { double l[1]; return getloadavg(l, 1) == 1 ? l[0] : -1; }
+
+// "ac" or "battery": macOS may manage CPU and GPU power differently on battery,
+// so every measurement records where the power came from.
+static const char *power_source(void) {
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    if (!info) return "unknown";
+    CFStringRef type = IOPSGetProvidingPowerSourceType(info);
+    const char *r = !type ? "unknown"
+                  : CFStringCompare(type, CFSTR(kIOPMACPowerKey), 0) == kCFCompareEqualTo ? "ac"
+                  : CFStringCompare(type, CFSTR(kIOPMBatteryPowerKey), 0) == kCFCompareEqualTo ? "battery"
+                  : "unknown";
+    CFRelease(info);
+    return r;
+}
 
 static int argmax(const float *v, int n) {
     int b = 0; for (int i = 1; i < n; i++) if (v[i] > v[b]) b = i; return b;
@@ -226,10 +241,10 @@ static int run_speed(backend *b, const char *model, const char *text,
         printf("{\"mode\":\"speed\",\"backend\":\"%s\",\"model\":\"%s\",\"kv\":%d,"
                "\"sampler\":\"%s\",\"pp\":%d,\"tg\":%d,\"tg_done\":%d,\"rep\":%d,"
                "\"prefill_ms\":%.3f,\"prefill_tps\":%.3f,"
-               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"peak_footprint_mib\":%.1f,\"load1\":%.2f}\n",
+               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"peak_footprint_mib\":%.1f,\"load1\":%.2f,\"power\":\"%s\"}\n",
                b->is_gx ? "gx" : "llama", model, kv, sampled ? "app" : "greedy", pp, tg, done, rep,
                t_prefill, pp / (t_prefill / 1e3), t_first, done / (t_decode / 1e3),
-               peak_footprint_mib(), load1());
+               peak_footprint_mib(), load1(), power_source());
         fflush(stdout);
     }
     free(toks);
@@ -276,9 +291,9 @@ static int run_ppl(backend *b, const char *model, const char *text,
     }
     printf("{\"mode\":\"ppl\",\"backend\":\"%s\",\"model\":\"%s\",\"kv\":%d,\"chunk\":%d,"
            "\"chunks\":%d,\"corpus_tokens\":%d,\"tokens_fnv\":\"%016llx\",\"scored_tokens\":%ld,\"nll\":%.6f,\"ppl\":%.4f,\"elapsed_s\":%.1f,"
-           "\"peak_footprint_mib\":%.1f,\"load1\":%.2f}\n",
+           "\"peak_footprint_mib\":%.1f,\"load1\":%.2f,\"power\":\"%s\"}\n",
            b->is_gx ? "gx" : "llama", model, kv, chunk, chunks, n_all, (unsigned long long)fnv, count, sum / count,
-           exp(sum / count), (now_ms() - t0) / 1e3, peak_footprint_mib(), load1());
+           exp(sum / count), (now_ms() - t0) / 1e3, peak_footprint_mib(), load1(), power_source());
     free(all); free(all_logits); free(buf);
     return 0;
 }
