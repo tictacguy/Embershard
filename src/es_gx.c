@@ -3,6 +3,7 @@
 // our own incremental transformer decode graph for llama / qwen2 / gemma(2).
 
 #include "es_gx.h"
+#include "es_sample.h"
 #include "es_tok.h"
 
 #include "ggml.h"
@@ -547,37 +548,6 @@ static double rng_next(void) {            // xorshift -> [0,1)
     return (double)(g_rng >> 11) / 9007199254740992.0;
 }
 
-typedef struct { int id; float p; } gx_cand;
-static int cmp_cand(const void *a, const void *b) {
-    float d = ((const gx_cand*)b)->p - ((const gx_cand*)a)->p;
-    return d > 0 ? 1 : (d < 0 ? -1 : 0);
-}
-
-// Keep the K largest of w[0..n) in c[0..K), sorted descending. A min-heap of
-// size K makes this O(n log K) instead of sorting the whole vocabulary.
-static void top_k_desc(const float *w, int n, gx_cand *c, int K) {
-    int size = 0;
-    for (int i = 0; i < n; i++) {
-        float p = w[i];
-        int at;
-        if (size < K) {                       // push and sift up
-            at = size++;
-            while (at > 0 && c[(at - 1) / 2].p > p) { c[at] = c[(at - 1) / 2]; at = (at - 1) / 2; }
-        } else if (p > c[0].p) {              // replace the smallest and sift down
-            at = 0;
-            for (;;) {
-                int l = 2 * at + 1, r = l + 1, m = at;
-                float mp = p;
-                if (l < K && c[l].p < mp) { m = l; mp = c[l].p; }
-                if (r < K && c[r].p < mp) { m = r; }
-                if (m == at) break;
-                c[at] = c[m]; at = m;
-            }
-        } else continue;
-        c[at].id = i; c[at].p = p;
-    }
-    qsort(c, K, sizeof(gx_cand), cmp_cand);
-}
 
 static int gx_sample(es_gx_model *m, const float *logits) {
     const int n = m->n_vocab;
@@ -601,8 +571,8 @@ static int gx_sample(es_gx_model *m, const float *logits) {
 
     // candidates sorted desc; top-k prefilter
     int K = s.top_k > 0 && s.top_k < n ? s.top_k : (n < 512 ? n : 512);
-    gx_cand *c = malloc(sizeof(gx_cand) * K);
-    top_k_desc(w, n, c, K);
+    es_cand *c = malloc(sizeof(es_cand) * K);
+    es_top_k_desc(w, n, c, K);
 
     float maxl = c[0].p, sum = 0.0f;
     for (int i = 0; i < K; i++) { c[i].p = expf((c[i].p - maxl) / s.temp); sum += c[i].p; }

@@ -100,7 +100,9 @@ int main(int argc, char **argv) {
     const char *path = argv[1];
 
     llama_backend_init();
-    struct llama_model *lm = llama_model_load_from_file(path, llama_model_default_params());
+    struct llama_model_params mp = llama_model_default_params();
+    mp.vocab_only = true;   // only the tokenizer is needed (also loads vocab-only GGUFs)
+    struct llama_model *lm = llama_model_load_from_file(path, mp);
     if (!lm) { fprintf(stderr, RED "[FATAL]" RESET " llama load\n"); return 1; }
     const struct llama_vocab *vocab = llama_model_get_vocab(lm);
 

@@ -101,10 +101,11 @@ min-p, repeat penalty and seed are applied on the host.
 ## Building from source
 
 You need macOS 14+ on Apple Silicon, CMake 3.20+, the Xcode command-line tools,
-and a `llama.cpp` checkout under `vendor/` (for `ggml` and the Metal backend).
+and `llama.cpp` under `vendor/` (for `ggml` and the Metal backend), at the
+commit this repository pins:
 
 ```sh
-git clone --depth 1 https://github.com/ggerganov/llama.cpp.git vendor/llama.cpp
+./scripts/fetch-llama-cpp.sh
 
 cmake -B build -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(sysctl -n hw.ncpu)
@@ -118,7 +119,12 @@ test_gx      native-engine parity gate vs llama.cpp (logits + greedy)
 tok_test     tokenizer parity gate vs llama.cpp
 gen_gx       standalone multi-turn generation, links ggml only (no libllama)
 test_engine  agent/orchestrator integration test
+test_sampler sampler candidate selection (no model needed)
 ```
+
+Tests that need no model (sampler, and tokenizer parity on llama.cpp's
+vocabulary-only GGUFs) run with `ctest --test-dir build -R '^es_'`, and in CI
+on every pull request.
 
 ## Checking parity
 
