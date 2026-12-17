@@ -118,3 +118,13 @@ if(APPLE)
     target_link_libraries(gen_gx PRIVATE "-framework Foundation" "-framework Metal" "-framework MetalKit")
 endif()
 target_compile_options(gen_gx PRIVATE -Wall -Wextra -O2)
+
+# --- Benchmark harness: speed, memory and perplexity, es_gx vs libllama ---
+add_executable(bench_gx bench/bench_gx.c ${ES_ENGINE_SOURCES})
+target_include_directories(bench_gx PRIVATE include vendor/llama.cpp/include vendor/llama.cpp/ggml/include)
+target_link_libraries(bench_gx PRIVATE llama ggml)
+if(APPLE)
+    target_link_libraries(bench_gx PRIVATE "-framework Foundation" "-framework Metal" "-framework MetalKit"
+                          "-framework IOKit" "-framework CoreFoundation")
+endif()
+target_compile_options(bench_gx PRIVATE -Wall -Wextra -O2)

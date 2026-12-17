@@ -1,4 +1,5 @@
 build/
+build-*/
 models/*.gguf
 models/hf/
 .venv/
@@ -12,3 +13,5 @@ app/dist
 .env*
 !.env.example
 utils/
+bench/data/
+__pycache__/
