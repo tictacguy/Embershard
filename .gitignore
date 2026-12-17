@@ -1,4 +1,5 @@
 build/
+build-*/
 models/*.gguf
 models/hf/
 .venv/
