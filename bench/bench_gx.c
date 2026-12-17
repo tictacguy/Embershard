@@ -7,6 +7,7 @@
 //
 //   bench_gx speed <model.gguf> <text.txt> [--backend gx|llama] [--pp N]
 //                  [--tg N] [--reps N] [--ctx N] [--kv 0|1|2]
+//                  [--sampler greedy|app]
 //   bench_gx ppl   <model.gguf> <text.txt> [--backend gx|llama] [--chunk N]
 //                  [--chunks N] [--kv 0|1|2]
 //
@@ -14,7 +15,12 @@
 //   untimed warm-up rep, then `reps` timed reps. Each rep clears the cache,
 //   prefills the prompt (timed: prefill_ms, prefill_tps; ttft_ms adds the
 //   greedy pick of the first token), then greedy-decodes `tg` tokens one at a
-//   time (timed: decode_tps).
+//   time (timed: decode_tps). With --sampler app, decoding goes through each
+//   engine's own sampler with the app's default settings (temp 0.7, top_p
+//   0.95, top_k 40, min_p 0.05, repeat penalty 1.1 over 64 tokens, seed 42):
+//   es_gx_generate_stream for es_gx, a llama_sampler chain for libllama.
+//   Generation may stop early at an end-of-generation token, so decode_tps is
+//   computed over the tokens actually produced (reported as tg_done).
 // ppl: text.txt is tokenised once (BOS not added), cut into `chunks` chunks of
 //   `chunk` tokens, the first token of each chunk is replaced by BOS (as in
 //   llama-perplexity), and the negative log-likelihood is averaged over the
@@ -45,6 +51,10 @@ static double peak_footprint_mib(void) {
     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) != KERN_SUCCESS) return -1;
     return info.ledger_phys_footprint_peak / (1024.0 * 1024.0);
 }
+
+// 1-minute load average: recorded with every measurement so runs made on a
+// busy machine can be recognised.
+static double load1(void) { double l[1]; return getloadavg(l, 1) == 1 ? l[0] : -1; }
 
 static int argmax(const float *v, int n) {
     int b = 0; for (int i = 1; i < n; i++) if (v[i] > v[b]) b = i; return b;
@@ -145,8 +155,44 @@ static const float *be_eval(backend *b, const int32_t *toks, int n, int n_past, 
 
 // ── Modes ────────────────────────────────────────────────────────────────────
 
+// App default sampler settings (SettingsView.swift), fixed seed.
+static const es_gx_sampling APP_SAMPLING = {
+    .temp = 0.7f, .top_p = 0.95f, .top_k = 40, .min_p = 0.05f,
+    .repeat_penalty = 1.1f, .repeat_last_n = 64, .seed = 42,
+};
+
+static struct llama_sampler *llama_app_sampler(void) {
+    struct llama_sampler *c = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(c, llama_sampler_init_penalties(APP_SAMPLING.repeat_last_n,
+                                                            APP_SAMPLING.repeat_penalty, 0.0f, 0.0f));
+    llama_sampler_chain_add(c, llama_sampler_init_top_k(APP_SAMPLING.top_k));
+    llama_sampler_chain_add(c, llama_sampler_init_top_p(APP_SAMPLING.top_p, 1));
+    llama_sampler_chain_add(c, llama_sampler_init_min_p(APP_SAMPLING.min_p, 1));
+    llama_sampler_chain_add(c, llama_sampler_init_temp(APP_SAMPLING.temp));
+    llama_sampler_chain_add(c, llama_sampler_init_dist(APP_SAMPLING.seed));
+    return c;
+}
+
+// Decode up to tg tokens after a prefill of pp tokens using the engine's own
+// sampler. Returns the number of tokens produced, or -1.
+static int decode_sampled(backend *b, int pp, int tg) {
+    if (b->is_gx) {
+        es_gx_set_sampling(b->gx, APP_SAMPLING);
+        return es_gx_generate_stream(b->gx, tg, NULL, NULL);
+    }
+    struct llama_sampler *smpl = llama_app_sampler();
+    int done = 0;
+    for (; done < tg; done++) {
+        int32_t tk = llama_sampler_sample(smpl, b->lc, -1);
+        if (llama_vocab_is_eog(b->vocab, tk)) break;
+        if (!be_eval(b, &tk, 1, pp + done, NULL)) { done = -1; break; }
+    }
+    llama_sampler_free(smpl);
+    return done;
+}
+
 static int run_speed(backend *b, const char *model, const char *text,
-                     int pp, int tg, int reps, int kv) {
+                     int pp, int tg, int reps, int kv, int sampled) {
     int32_t *toks = malloc(sizeof(int32_t) * (size_t)(pp + 16));
     int32_t *all = malloc(sizeof(int32_t) * (strlen(text) + 16));
     int n_all = be_tokenize(b, text, all, (int)strlen(text) + 16, 1);
@@ -164,18 +210,26 @@ static int run_speed(backend *b, const char *model, const char *text,
         double t_first = now_ms() - t0;
 
         double t1 = now_ms();
-        for (int g = 0; g < tg; g++) {
-            lg = be_eval(b, &tk, 1, pp + g, NULL);
-            if (!lg) { fprintf(stderr, "decode failed\n"); return 1; }
-            tk = argmax(lg, b->n_vocab);
+        int done = tg;
+        if (sampled) {
+            done = decode_sampled(b, pp, tg);
+            if (done <= 0) { fprintf(stderr, "sampled decode failed\n"); return 1; }
+        } else {
+            for (int g = 0; g < tg; g++) {
+                lg = be_eval(b, &tk, 1, pp + g, NULL);
+                if (!lg) { fprintf(stderr, "decode failed\n"); return 1; }
+                tk = argmax(lg, b->n_vocab);
+            }
         }
         double t_decode = now_ms() - t1;
         if (rep < 0) continue;
         printf("{\"mode\":\"speed\",\"backend\":\"%s\",\"model\":\"%s\",\"kv\":%d,"
-               "\"pp\":%d,\"tg\":%d,\"rep\":%d,\"prefill_ms\":%.3f,\"prefill_tps\":%.3f,"
-               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"peak_footprint_mib\":%.1f}\n",
-               b->is_gx ? "gx" : "llama", model, kv, pp, tg, rep, t_prefill,
-               pp / (t_prefill / 1e3), t_first, tg / (t_decode / 1e3), peak_footprint_mib());
+               "\"sampler\":\"%s\",\"pp\":%d,\"tg\":%d,\"tg_done\":%d,\"rep\":%d,"
+               "\"prefill_ms\":%.3f,\"prefill_tps\":%.3f,"
+               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"peak_footprint_mib\":%.1f,\"load1\":%.2f}\n",
+               b->is_gx ? "gx" : "llama", model, kv, sampled ? "app" : "greedy", pp, tg, done, rep,
+               t_prefill, pp / (t_prefill / 1e3), t_first, done / (t_decode / 1e3),
+               peak_footprint_mib(), load1());
         fflush(stdout);
     }
     free(toks);
@@ -222,9 +276,9 @@ static int run_ppl(backend *b, const char *model, const char *text,
     }
     printf("{\"mode\":\"ppl\",\"backend\":\"%s\",\"model\":\"%s\",\"kv\":%d,\"chunk\":%d,"
            "\"chunks\":%d,\"corpus_tokens\":%d,\"tokens_fnv\":\"%016llx\",\"scored_tokens\":%ld,\"nll\":%.6f,\"ppl\":%.4f,\"elapsed_s\":%.1f,"
-           "\"peak_footprint_mib\":%.1f}\n",
+           "\"peak_footprint_mib\":%.1f,\"load1\":%.2f}\n",
            b->is_gx ? "gx" : "llama", model, kv, chunk, chunks, n_all, (unsigned long long)fnv, count, sum / count,
-           exp(sum / count), (now_ms() - t0) / 1e3, peak_footprint_mib());
+           exp(sum / count), (now_ms() - t0) / 1e3, peak_footprint_mib(), load1());
     free(all); free(all_logits); free(buf);
     return 0;
 }
@@ -235,7 +289,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     const char *mode = argv[1], *model = argv[2], *text_path = argv[3];
-    int is_gx = 1, pp = 512, tg = 128, reps = 5, ctx = 0, kv = 0, chunk = 512, chunks = 16;
+    int is_gx = 1, sampled = 0, pp = 512, tg = 128, reps = 5, ctx = 0, kv = 0, chunk = 512, chunks = 16;
     if ((argc - 4) % 2) { fprintf(stderr, "options take one value each\n"); return 1; }
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = argv[i + 1];
@@ -245,6 +299,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--reps"))    reps = atoi(v);
         else if (!strcmp(a, "--ctx"))     ctx = atoi(v);
         else if (!strcmp(a, "--kv"))      kv = atoi(v);
+        else if (!strcmp(a, "--sampler")) sampled = !strcmp(v, "app");
         else if (!strcmp(a, "--chunk"))   chunk = atoi(v);
         else if (!strcmp(a, "--chunks"))  chunks = atoi(v);
         else { fprintf(stderr, "unknown option %s\n", a); return 1; }
@@ -263,7 +318,7 @@ int main(int argc, char **argv) {
     if (be_open(&b, model, is_gx, ctx, kv) != 0) { fprintf(stderr, "cannot load %s\n", model); return 1; }
     fprintf(stderr, "[bench_gx] backend=%s n_vocab=%d bos=%d n_ctx=%d\n",
             is_gx ? "gx" : "llama", b.n_vocab, b.bos, ctx);
-    int rc = is_speed ? run_speed(&b, label, text, pp, tg, reps, kv)
+    int rc = is_speed ? run_speed(&b, label, text, pp, tg, reps, kv, sampled)
                       : run_ppl(&b, label, text, chunk, chunks, kv);
     be_close(&b);
     free(text);

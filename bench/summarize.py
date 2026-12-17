@@ -21,30 +21,30 @@ def main(path):
     ppl = {}
     for r in rows:
         if r["mode"] == "speed":
-            speed[(r["model"], r["kv"], r["pp"], r["backend"])].append(r)
+            speed[(r["model"], r["kv"], r.get("sampler", "greedy"), r["pp"], r["backend"])].append(r)
         else:
             ppl[(r["model"], r["kv"], r["backend"])] = r
 
     kv_name = {0: "F16", 1: "Q8_0", 2: "Q4_0"}
     print("## Speed (mean ± sample std over reps)\n")
-    print("| model | KV | prompt | engine | prefill tok/s | TTFT ms | decode tok/s | peak MiB | n |")
-    print("|---|---|---|---|---|---|---|---|---|")
-    for (model, kv, pp, be), rs in sorted(speed.items()):
-        print(f"| {model} | {kv_name[kv]} | {pp} | {be} "
+    print("| model | KV | sampler | prompt | engine | prefill tok/s | TTFT ms | decode tok/s | peak MiB | n |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for (model, kv, smp, pp, be), rs in sorted(speed.items()):
+        print(f"| {model} | {kv_name[kv]} | {smp} | {pp} | {be} "
               f"| {fmt([r['prefill_tps'] for r in rs])} "
               f"| {fmt([r['ttft_ms'] for r in rs])} "
               f"| {fmt([r['decode_tps'] for r in rs])} "
               f"| {max(r['peak_footprint_mib'] for r in rs):.0f} | {len(rs)} |")
 
     print("\n## es_gx relative to libllama (ratio of means)\n")
-    print("| model | KV | prompt | prefill | decode |")
-    print("|---|---|---|---|---|")
-    for (model, kv, pp, be), rs in sorted(speed.items()):
-        ref = speed.get((model, kv, pp, "llama"))
+    print("| model | KV | sampler | prompt | prefill | decode |")
+    print("|---|---|---|---|---|---|")
+    for (model, kv, smp, pp, be), rs in sorted(speed.items()):
+        ref = speed.get((model, kv, smp, pp, "llama"))
         if be != "gx" or not ref:
             continue
         mean = lambda xs, k: statistics.mean(x[k] for x in xs)
-        print(f"| {model} | {kv_name[kv]} | {pp} "
+        print(f"| {model} | {kv_name[kv]} | {smp} | {pp} "
               f"| {mean(rs, 'prefill_tps') / mean(ref, 'prefill_tps'):.2f} "
               f"| {mean(rs, 'decode_tps') / mean(ref, 'decode_tps'):.2f} |")
 

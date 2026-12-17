@@ -17,7 +17,7 @@ DATA="$ROOT/bench/data"
 OUT="$ROOT/bench/results/$TAG.jsonl"
 TEXT="$DATA/wiki.test.raw"
 REPS="${REPS:-5}"
-COOL="${COOL:-10}"      # seconds of idle between runs
+COOL="${COOL:-3}"       # seconds of idle between runs
 
 # Override with MODELS="a.gguf b.gguf" and ABLATION_MODEL="" to run a subset.
 read -r -a MODELS <<< "${MODELS:-qwen2.5-0.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct-q4_k_m.gguf Llama-3.2-3B-Instruct-Q4_K_M.gguf}"
@@ -34,7 +34,8 @@ ABLATION_MODEL="${ABLATION_MODEL-Llama-3.2-3B-Instruct-Q4_K_M.gguf}"
   echo "power: $(pmset -g batt | head -1 | sed "s/.*'\(.*\)'.*/\1/")"
   echo "commit: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')"
   echo "llama.cpp: $(git -C vendor/llama.cpp rev-parse HEAD 2>/dev/null || echo unknown)"
-  echo "reps: $REPS, cool-down: ${COOL}s"
+  echo "rounds: $REPS (interleaved), cool-down: ${COOL}s"
+  echo "load average at start: $(sysctl -n vm.loadavg)"
   for m in "${MODELS[@]}"; do echo "model: $m $(shasum -a 256 "$DATA/$m" | cut -d' ' -f1)"; done
   echo "corpus: wiki.test.raw $(shasum -a 256 "$TEXT" | cut -d' ' -f1)"
 } > "$ROOT/bench/results/$TAG.env.txt"
@@ -46,28 +47,47 @@ run() {   # args passed to bench_gx; stdout appended, stderr dropped
   sleep "$COOL"
 }
 
-# 1. Speed: prefill at three prompt lengths, 128 decoded tokens, both engines.
-for m in "${MODELS[@]}"; do
-  for pp in 128 512 2048; do
-    for be in gx llama; do
-      run speed "$DATA/$m" "$TEXT" --backend "$be" --pp "$pp" --tg 128 --reps "$REPS"
+# Speed runs are interleaved: every round runs each configuration once on both
+# engines, and the engine order flips between rounds. A machine whose load
+# drifts during the protocol then affects both engines alike, so the es_gx /
+# libllama ratios stay meaningful even when absolute numbers move. Each process
+# does one untimed warm-up and one timed rep.
+pair() {   # round, then bench_gx speed args without --backend
+  local round="$1"; shift
+  if [ $((round % 2)) -eq 1 ]; then order="gx llama"; else order="llama gx"; fi
+  for be in $order; do run speed "$@" --backend "$be" --reps 1; done
+}
+
+for round in $(seq 1 "$REPS"); do
+  echo "── round $round / $REPS" >&2
+  for m in "${MODELS[@]}"; do
+    # 1. Greedy decoding at three prompt lengths.
+    for pp in 128 512 2048; do
+      pair "$round" "$DATA/$m" "$TEXT" --pp "$pp" --tg 128
     done
+    # 2. The app's real path: its default sampler settings.
+    pair "$round" "$DATA/$m" "$TEXT" --pp 512 --tg 128 --sampler app
   done
+  # 3. Ablation: KV cache type (Q8_0, Q4_0; F16 is covered above) on one model.
+  if [ -n "$ABLATION_MODEL" ]; then
+    for kv in 1 2; do
+      pair "$round" "$DATA/$ABLATION_MODEL" "$TEXT" --pp 2048 --tg 128 --kv "$kv"
+    done
+  fi
 done
 
-# 2. Quality: perplexity on 16 chunks of 512 tokens, both engines.
+# 4. Quality: perplexity is deterministic, one run per engine and setting.
 for m in "${MODELS[@]}"; do
   for be in gx llama; do
     run ppl "$DATA/$m" "$TEXT" --backend "$be" --chunk 512 --chunks 16
   done
 done
-
-# 3. Ablation: KV cache type (F16, Q8_0, Q4_0) on one model.
-[ -n "$ABLATION_MODEL" ] && for kv in 1 2; do
-  for be in gx llama; do
-    run speed "$DATA/$ABLATION_MODEL" "$TEXT" --backend "$be" --pp 2048 --tg 128 --reps "$REPS" --kv "$kv"
-    run ppl   "$DATA/$ABLATION_MODEL" "$TEXT" --backend "$be" --chunk 512 --chunks 16 --kv "$kv"
+if [ -n "$ABLATION_MODEL" ]; then
+  for kv in 1 2; do
+    for be in gx llama; do
+      run ppl "$DATA/$ABLATION_MODEL" "$TEXT" --backend "$be" --chunk 512 --chunks 16 --kv "$kv"
+    done
   done
-done
+fi
 
 echo "done: $OUT" >&2

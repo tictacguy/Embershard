@@ -13,3 +13,4 @@ app/dist
 !.env.example
 utils/
 bench/data/
+__pycache__/
