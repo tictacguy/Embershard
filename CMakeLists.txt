@@ -101,6 +101,17 @@ endif()
 
 target_compile_options(test_gx PRIVATE -Wall -Wextra -O2)
 
+# --- GGUF loader robustness (no model, no GPU) ---
+enable_testing()
+add_executable(test_loader tests/test_loader.c ${ES_ENGINE_SOURCES})
+target_include_directories(test_loader PRIVATE include vendor/llama.cpp/include vendor/llama.cpp/ggml/include)
+target_link_libraries(test_loader PRIVATE llama ggml)
+if(APPLE)
+    target_link_libraries(test_loader PRIVATE "-framework Foundation" "-framework Metal" "-framework MetalKit")
+endif()
+target_compile_options(test_loader PRIVATE -Wall -Wextra -O2)
+add_test(NAME es_loader COMMAND test_loader)
+
 # --- Tokenizer validation gate ---
 add_executable(tok_test src/tok_test.c ${ES_ENGINE_SOURCES})
 target_include_directories(tok_test PRIVATE include vendor/llama.cpp/include vendor/llama.cpp/ggml/include)
