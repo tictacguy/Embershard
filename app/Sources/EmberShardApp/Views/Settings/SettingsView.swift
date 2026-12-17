@@ -53,6 +53,7 @@ private struct DisplaySettingsView: View {
     @AppStorage("es_appearance") private var appearance: String = "system"
     @AppStorage("es_show_token_info") private var showTokenInfo: Bool = true
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         Form {
@@ -90,6 +91,17 @@ private struct DisplaySettingsView: View {
                     Label("Version", systemImage: "info.circle")
                     Spacer()
                     Text(Self.appVersion).foregroundStyle(.secondary).monospacedDigit()
+                }
+                if updater.isAvailable {
+                    Toggle(isOn: Binding(get: { updater.automaticallyChecks },
+                                         set: { updater.automaticallyChecks = $0 })) {
+                        Label("Check for updates automatically", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Check Now") { updater.checkForUpdates() }
+                            .disabled(!updater.canCheckForUpdates)
+                    }
                 }
             }
         }

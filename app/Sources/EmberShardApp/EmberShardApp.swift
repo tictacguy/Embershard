@@ -8,6 +8,7 @@ struct EmberShardApp: App {
     @StateObject private var modelStore  = LocalModelStore.shared
     @StateObject private var appState    = AppState.shared
     @StateObject private var skillsStore = SkillsStore.shared
+    @StateObject private var updater     = Updater.shared
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,10 @@ struct EmberShardApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { appState.requestNewChat() }
                     .keyboardShortcut("n", modifiers: .command)

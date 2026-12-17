@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # make_dmg.sh — Build Embershard.app and package as a .dmg for distribution.
 #
-# No Apple Developer ID required. The app is signed with an ad-hoc signature.
-# On first launch on another Mac: right-click → Open → Open (bypasses Gatekeeper).
+# No Apple Developer ID required. By default the app is signed ad-hoc. Set
+# SIGN_IDENTITY to the name of a code-signing certificate in your keychain (a
+# self-signed one is enough) to give every release the same signing identity,
+# so macOS keeps privacy permissions (Files and Folders) across updates.
+# On first install on another Mac: System Settings > Privacy & Security >
+# Open Anyway. Updates installed by Sparkle afterwards do not ask again.
 #
 # Usage:
 #   cd app/
 #   ./make_dmg.sh
 #
-# Output: app/dist/Embershard-0.1.0-mac.dmg
+# Output: app/dist/Embershard-<VERSION>-mac.dmg
 
 set -euo pipefail
 
@@ -20,6 +24,7 @@ APP_NAME="Embershard"
 APP="$DIST_DIR/$APP_NAME.app"
 VERSION="0.1.10"
 VOL_NAME="$APP_NAME $VERSION"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 NCPU="$(sysctl -n hw.ncpu)"
 
 # ── 1. Build C engine ────────────────────────────────────────────────────────
@@ -84,6 +89,15 @@ if [ -f "$ICNS" ]; then
     echo "  ✓ AppIcon.icns"
 fi
 
+# Sparkle (software updates). The app is not sandboxed, so Sparkle's XPC
+# services are not needed and are left out.
+SPARKLE="$SCRIPT_DIR/.build/release/Sparkle.framework"
+[ -d "$SPARKLE" ] || { echo "ERROR: Sparkle.framework not found in .build/release" >&2; exit 1; }
+cp -R "$SPARKLE" "$APP/Contents/Frameworks/"
+rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
+       "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
+echo "  ✓ Sparkle.framework"
+
 # ── 4. Bundle llama.cpp dylibs ───────────────────────────────────────────────
 
 echo "▸ [4/6] Bundling dylibs…"
@@ -136,8 +150,18 @@ done
 # ── 5. Sign ──────────────────────────────────────────────────────────────────
 
 echo "▸ [5/6] Signing…"
-codesign --force --deep --sign - "$APP"
-echo "  ✓ Ad-hoc signed"
+# Inside out: nested code first, the app bundle last (no --deep).
+sign() { codesign --force --sign "$SIGN_IDENTITY" "$@"; }
+SPK="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+sign "$SPK/Autoupdate"
+sign "$SPK/Updater.app"
+sign "$APP/Contents/Frameworks/Sparkle.framework"
+for dylib in "$APP/Contents/Frameworks/"*.dylib; do
+    [ -L "$dylib" ] || sign "$dylib"
+done
+sign "$APP"
+codesign --verify --strict --deep "$APP"
+if [ "$SIGN_IDENTITY" = "-" ]; then echo "  ✓ Ad-hoc signed"; else echo "  ✓ Signed with \"$SIGN_IDENTITY\""; fi
 
 # ── 6. Create DMG with drag-to-Applications window ───────────────────────────
 
@@ -214,8 +238,7 @@ echo ""
 echo "  Test locally:       open \"$APP\""
 echo "  Test DMG:           open \"$DMG_FINAL\""
 echo ""
-echo "  First launch on other Macs (Gatekeeper bypass):"
-echo "    right-click → Open → Open"
+echo "  First install on other Macs: System Settings > Privacy & Security > Open Anyway"
 echo "  Or from Terminal:"
 echo "    xattr -dr com.apple.quarantine /path/to/Embershard.app"
 echo ""

@@ -36,10 +36,16 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Embershard — open source</string>
+	<string>Open source under the GNU AGPL v3.0</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://tictacguy.github.io/Embershard/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>EDDSA_PUBLIC_KEY_PENDING</string>
+	<key>SUEnableAutomaticChecks</key>
 	<true/>
 </dict>
 </plist>

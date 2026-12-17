@@ -22,6 +22,10 @@ let package = Package(
     products: [
         .executable(name: "Embershard", targets: ["EmberShardApp"]),
     ],
+    dependencies: [
+        // Software updates (EdDSA-signed appcast). Pinned: update deliberately.
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
+    ],
     targets: [
         // Thin C shim: exposes es_api.h to Swift.
         // The real symbols live in libembershard_engine.a + libllama dylibs,
@@ -56,7 +60,10 @@ let package = Package(
         // SwiftUI macOS application
         .executableTarget(
             name: "EmberShardApp",
-            dependencies: ["EmberShardBridge"],
+            dependencies: [
+                "EmberShardBridge",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             path: "Sources/EmberShardApp",
             exclude: ["Resources/Info.plist"],
             resources: [
