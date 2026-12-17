@@ -35,6 +35,13 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 800, minHeight: 560)
+        .alert("Chat history", isPresented: Binding(
+            get: { chatStore.storageNotice != nil },
+            set: { if !$0 { chatStore.storageNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(chatStore.storageNotice ?? "")
+        }
         .task { await updater.check() }
         .onChange(of: appState.newChatRequested) { _, requested in
             if requested { showNewChatPicker = true; appState.newChatRequested = false }
