@@ -6,13 +6,15 @@
 #
 # Needs: ./bench/fetch.sh run first, and the build/bench_gx target built.
 # Close other GPU-heavy apps, keep the Mac on power, and do not use it while
-# this runs: decode throughput is sensitive to background load and heat.
+# this runs: decode throughput is sensitive to background load and heat. The
+# script refuses to start, and stops, while on battery or while another local
+# LLM server is running (see gpu_peers below).
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 TAG="${1:-$(date +%Y-%m-%d)-baseline}"
-BIN="$ROOT/build/bench_gx"
+BIN="${BIN:-$ROOT/build/bench_gx}"   # override to measure another build
 DATA="$ROOT/bench/data"
 OUT="$ROOT/bench/results/$TAG.jsonl"
 TEXT="$DATA/wiki.test.raw"
@@ -32,6 +34,15 @@ if ! on_ac && [ -z "${ALLOW_BATTERY:-}" ]; then
   exit 1
 fi
 
+# Other processes that run models on the GPU. They share the GPU and memory
+# bandwidth with the engine under test, so their presence invalidates speed
+# numbers. Override with ALLOW_GPU_PEERS=1 for a test run.
+gpu_peers() { pgrep -ilx 'ollama|llama-server|LM Studio|Embershard' | awk '{print $2}' | sort -u | paste -sd, -; }
+if [ -n "$(gpu_peers)" ] && [ -z "${ALLOW_GPU_PEERS:-}" ]; then
+  echo "other model servers are running ($(gpu_peers)): stop them first (or set ALLOW_GPU_PEERS=1 for a test run)" >&2
+  exit 1
+fi
+swap_used_mib() { sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+)M.*/\1/'; }
 
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -40,9 +51,11 @@ fi
   echo "macos: $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
   echo "power: $(pmset -g batt | head -1 | sed "s/.*'\(.*\)'.*/\1/")"
   echo "commit: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')"
+  echo "bench_gx: ${BIN#"$ROOT"/} $(shasum -a 256 "$BIN" | cut -d' ' -f1)"
   echo "llama.cpp: $(git -C vendor/llama.cpp rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "rounds: $REPS (interleaved), cool-down: ${COOL}s"
   echo "load average at start: $(sysctl -n vm.loadavg)"
+  echo "swap used at start: $(swap_used_mib) MiB"
   for m in "${MODELS[@]}"; do echo "model: $m $(shasum -a 256 "$DATA/$m" | cut -d' ' -f1)"; done
   echo "corpus: wiki.test.raw $(shasum -a 256 "$TEXT" | cut -d' ' -f1)"
 } > "$ROOT/bench/results/$TAG.env.txt"
@@ -55,8 +68,18 @@ run() {   # args passed to bench_gx; stdout appended, stderr dropped
     echo "switched to battery: stopping; results so far are in $OUT" >&2
     exit 2
   fi
+  if [ -n "$(gpu_peers)" ] && [ -z "${ALLOW_GPU_PEERS:-}" ]; then
+    echo "other model servers started ($(gpu_peers)): stopping; results so far are in $OUT" >&2
+    exit 3
+  fi
   echo "▸ $*" >&2
-  "$BIN" "$@" 2>/dev/null >> "$OUT" || echo "  FAILED: $*" >&2
+  # Each JSON line also records when it was measured, the swap in use and any
+  # GPU peers, so a disturbed stretch of the run can be found afterwards.
+  local ts swap peers
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; swap="$(swap_used_mib)"; peers="$(gpu_peers)"
+  "$BIN" "$@" 2>/dev/null \
+    | sed -E "s/}\$/,\"ts\":\"$ts\",\"swap_used_mib\":$swap,\"gpu_peers\":\"$peers\"}/" >> "$OUT" \
+    || echo "  FAILED: $*" >&2
   sleep "$COOL"
 }
 
