@@ -55,6 +55,23 @@ def main(path):
         print(f"| {model} | {kv_name[kv]} | {be} | {r['ppl']:.4f} | {r['nll']:.5f} "
               f"| {r['scored_tokens']} | {r['peak_footprint_mib']:.0f} |")
 
+    # Perplexities are only comparable when both engines scored the same tokens.
+    for (model, kv, be), r in sorted(ppl.items()):
+        ref = ppl.get((model, kv, "llama"))
+        if be == "gx" and ref and r["tokens_fnv"] != ref["tokens_fnv"]:
+            print(f"\n**Not comparable:** {model} {kv_name[kv]}: es_gx tokenized the corpus into "
+                  f"{r['corpus_tokens']} tokens, libllama into {ref['corpus_tokens']} "
+                  f"(token hashes differ), so the two perplexities score different sequences.")
+
+    # Conditions recorded per line by newer versions of run_baseline.sh.
+    peers = sorted({r["gpu_peers"] for r in rows if r.get("gpu_peers")})
+    swaps = [r["swap_used_mib"] for r in rows if "swap_used_mib" in r]
+    if peers or swaps:
+        print("\n## Conditions\n")
+        if swaps:
+            print(f"- swap in use: {min(swaps):.0f} to {max(swaps):.0f} MiB")
+        print(f"- other model servers during the run: {', '.join(peers) if peers else 'none'}")
+
 
 if __name__ == "__main__":
     main(sys.argv[1])
