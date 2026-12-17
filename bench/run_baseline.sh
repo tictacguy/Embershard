@@ -28,21 +28,8 @@ ABLATION_MODEL="${ABLATION_MODEL-Llama-3.2-3B-Instruct-Q4_K_M.gguf}"
 [ -x "$BIN" ] || { echo "build bench_gx first: cmake --build build --target bench_gx"; exit 1; }
 [ -f "$TEXT" ] || { echo "run ./bench/fetch.sh first"; exit 1; }
 
-on_ac() { pmset -g batt | head -1 | grep -q "AC Power"; }
-if ! on_ac && [ -z "${ALLOW_BATTERY:-}" ]; then
-  echo "not on AC power: plug in the Mac (or set ALLOW_BATTERY=1 for a test run)" >&2
-  exit 1
-fi
-
-# Other processes that run models on the GPU. They share the GPU and memory
-# bandwidth with the engine under test, so their presence invalidates speed
-# numbers. Override with ALLOW_GPU_PEERS=1 for a test run.
-gpu_peers() { pgrep -ilx 'ollama|llama-server|LM Studio|Embershard' | awk '{print $2}' | sort -u | paste -sd, -; }
-if [ -n "$(gpu_peers)" ] && [ -z "${ALLOW_GPU_PEERS:-}" ]; then
-  echo "other model servers are running ($(gpu_peers)): stop them first (or set ALLOW_GPU_PEERS=1 for a test run)" >&2
-  exit 1
-fi
-swap_used_mib() { sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+)M.*/\1/'; }
+. "$ROOT/bench/conditions.sh"
+check_conditions start
 
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -62,24 +49,11 @@ swap_used_mib() { sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+)M.*/\1/';
 : > "$OUT"
 
 run() {   # args passed to bench_gx; stdout appended, stderr dropped
-  # Stop cleanly if the Mac switches to battery mid-protocol: measurements on
-  # battery are not comparable, and a flat battery would kill the run anyway.
-  if ! on_ac && [ -z "${ALLOW_BATTERY:-}" ]; then
-    echo "switched to battery: stopping; results so far are in $OUT" >&2
-    exit 2
-  fi
-  if [ -n "$(gpu_peers)" ] && [ -z "${ALLOW_GPU_PEERS:-}" ]; then
-    echo "other model servers started ($(gpu_peers)): stopping; results so far are in $OUT" >&2
-    exit 3
-  fi
+  # Stop cleanly if the Mac switches to battery or another model server starts
+  # mid-protocol: those measurements would not be comparable.
+  check_conditions run "$OUT"
   echo "▸ $*" >&2
-  # Each JSON line also records when it was measured, the swap in use and any
-  # GPU peers, so a disturbed stretch of the run can be found afterwards.
-  local ts swap peers
-  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; swap="$(swap_used_mib)"; peers="$(gpu_peers)"
-  "$BIN" "$@" 2>/dev/null \
-    | sed -E "s/}\$/,\"ts\":\"$ts\",\"swap_used_mib\":$swap,\"gpu_peers\":\"$peers\"}/" >> "$OUT" \
-    || echo "  FAILED: $*" >&2
+  measure "$OUT" "" "$BIN" "$@" || echo "  FAILED: $*" >&2
   sleep "$COOL"
 }
 
