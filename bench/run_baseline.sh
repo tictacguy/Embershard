@@ -40,7 +40,7 @@ fi
   echo "macos: $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
   echo "power: $(pmset -g batt | head -1 | sed "s/.*'\(.*\)'.*/\1/")"
   echo "commit: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')"
-  echo "bench_gx: $BIN $(shasum -a 256 "$BIN" | cut -d' ' -f1)"
+  echo "bench_gx: ${BIN#"$ROOT"/} $(shasum -a 256 "$BIN" | cut -d' ' -f1)"
   echo "llama.cpp: $(git -C vendor/llama.cpp rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "rounds: $REPS (interleaved), cool-down: ${COOL}s"
   echo "load average at start: $(sysctl -n vm.loadavg)"
