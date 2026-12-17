@@ -55,9 +55,8 @@ Beta, but the core is measured rather than asserted:
   across turns. When the context fills, a sliding window evicts the oldest tokens
   while keeping absolute RoPE positions intact (no re-roping), so long
   conversations keep going.
-- **Throughput at parity** with llama.cpp on the same model: both are
-  memory-bandwidth bound on identical ggml kernels, so there is nothing to win or
-  lose here.
+- **Throughput close to llama.cpp** on the same model, since both run the same
+  ggml kernels and decode is bound by memory bandwidth.
 - **One engine for everything.** Plain chat and the planner → executor agent
   pipeline both run on `es_gx`; llama.cpp is not in the inference path.
 - **Tokenizer parity.** Token IDs match llama.cpp across the test corpus, with
