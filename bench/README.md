@@ -8,14 +8,17 @@ with the same prompts, the same token streams and the same protocol.
 ```sh
 cmake --build build --target bench_gx tok_test test_gx
 ./bench/fetch.sh                 # models + wikitext-2, checked against pinned SHA-256
-./bench/run_baseline.sh my-run   # needs AC power; writes bench/results/my-run.*
+./bench/run_baseline.sh my-run   # needs AC power and no other model server; writes bench/results/my-run.*
 python3 bench/summarize.py bench/results/my-run.jsonl
 ```
 
 `run_baseline.sh` alternates the two engines in every round and flips their
 order between rounds, so a machine whose load changes during the run affects
 both engines alike. Use the es_gx / libllama ratios when the machine is shared;
-absolute tok/s are only meaningful from a quiet machine on AC power. Set
+absolute tok/s are only meaningful from a quiet machine on AC power. The
+script will not start, and stops, while on battery or while Ollama,
+llama-server, LM Studio or the Embershard app is running, since they share the
+GPU (`ALLOW_BATTERY=1` and `ALLOW_GPU_PEERS=1` override this for test runs). Set
 `BIN=build-other/bench_gx` to measure another build, and `MODELS="a.gguf"` or
 `ABLATION_MODEL=""` to run a subset.
 
@@ -28,7 +31,11 @@ absolute tok/s are only meaningful from a quiet machine on AC power. Set
 - **ppl**: perplexity on 16 chunks of 512 tokens of the wikitext-2 test split,
   scoring the second half of each chunk. The output includes a hash of the
   token stream, so two runs can show they scored the same text.
-- Every line also records the 1-minute load average and the power source.
+- Every line also records the 1-minute load average and the power source;
+  lines written by `run_baseline.sh` add the time, the swap in use and any
+  other model server that was running.
+- `summarize.py` flags perplexity pairs whose token hashes differ, since those
+  score different text and cannot be compared.
 
 Peak footprint is not comparable across engines: libllama maps the weights
 with mmap, and those pages do not count in the footprint, while es_gx copies
@@ -40,6 +47,7 @@ them.
 `<date>-<name>.env.txt` the machine, commit, binary, model and corpus hashes.
 Runs whose name says `blocks` or `battery` were made before the protocol above
 was in place (engines in blocks, or on battery) and are kept for the record
-only.
+only. Runs whose name says `indicative` followed the protocol but ran under
+conditions described at the end of their `.env.txt`; use their ratios only.
 
 `tok_corpus.txt` is a small multilingual corpus for `tok_test`.
