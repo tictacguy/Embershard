@@ -188,18 +188,32 @@ static struct llama_sampler *llama_app_sampler(void) {
     return c;
 }
 
+// FNV-1a over the generated text, so two builds can show they sampled the
+// same continuation from the same seed.
+static uint64_t g_out_fnv;
+static void hash_piece(const char *piece, void *ud) {
+    (void)ud;
+    for (const unsigned char *p = (const unsigned char *)piece; *p; p++) {
+        g_out_fnv ^= *p; g_out_fnv *= 1099511628211ULL;
+    }
+}
+
 // Decode up to tg tokens after a prefill of pp tokens using the engine's own
 // sampler. Returns the number of tokens produced, or -1.
 static int decode_sampled(backend *b, int pp, int tg) {
+    g_out_fnv = 1469598103934665603ULL;
     if (b->is_gx) {
         es_gx_set_sampling(b->gx, APP_SAMPLING);
-        return es_gx_generate_stream(b->gx, tg, NULL, NULL);
+        return es_gx_generate_stream(b->gx, tg, hash_piece, NULL);
     }
     struct llama_sampler *smpl = llama_app_sampler();
     int done = 0;
     for (; done < tg; done++) {
         int32_t tk = llama_sampler_sample(smpl, b->lc, -1);
         if (llama_vocab_is_eog(b->vocab, tk)) break;
+        char piece[128] = {0};
+        llama_token_to_piece(b->vocab, tk, piece, sizeof piece - 1, 0, false);
+        hash_piece(piece, NULL);
         if (!be_eval(b, &tk, 1, pp + done, NULL)) { done = -1; break; }
     }
     llama_sampler_free(smpl);
@@ -241,9 +255,11 @@ static int run_speed(backend *b, const char *model, const char *text,
         printf("{\"mode\":\"speed\",\"backend\":\"%s\",\"model\":\"%s\",\"kv\":%d,"
                "\"sampler\":\"%s\",\"pp\":%d,\"tg\":%d,\"tg_done\":%d,\"rep\":%d,"
                "\"prefill_ms\":%.3f,\"prefill_tps\":%.3f,"
-               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"peak_footprint_mib\":%.1f,\"load1\":%.2f,\"power\":\"%s\"}\n",
+               "\"ttft_ms\":%.3f,\"decode_tps\":%.3f,\"out_fnv\":\"%016llx\",\"peak_footprint_mib\":%.1f,"
+               "\"load1\":%.2f,\"power\":\"%s\"}\n",
                b->is_gx ? "gx" : "llama", model, kv, sampled ? "app" : "greedy", pp, tg, done, rep,
                t_prefill, pp / (t_prefill / 1e3), t_first, done / (t_decode / 1e3),
+               sampled ? (unsigned long long)g_out_fnv : 0ULL,
                peak_footprint_mib(), load1(), power_source());
         fflush(stdout);
     }
