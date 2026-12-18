@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-// Pomme — a macOS assistant (Beta). Deliberately simple and predictable: the
-// model does ONE thing per turn — pick the right tool for your request — and
+// Pomme, a macOS assistant (beta). Deliberately simple and predictable: the
+// model does ONE thing per turn, picking the right tool for your request, and
 // everything else is plain Swift. Any change to your files is shown as a preview
 // you accept, decline, or adjust. One tool per message keeps it stable: for a
 // follow-up, just ask again. Deletes go to the Trash.
@@ -43,59 +43,79 @@ struct MacHelperChatView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                        LazyVStack(alignment: .leading, spacing: Theme.Space.l) {
                             ForEach(messages) { msg in messageView(msg) }
+                            Color.clear.frame(height: 1).id("bottom")
                         }
-                        .padding(.vertical, 16).padding(.horizontal, 14)
-                        Color.clear.frame(height: 1).id("bottom")
+                        .frame(maxWidth: Theme.readingWidth)
+                        .padding(.horizontal, Theme.Space.xl)
+                        .padding(.vertical, Theme.Space.l)
+                        .frame(maxWidth: .infinity)
                     }
                     .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
                 }
             }
-            if !attachments.isEmpty { attachmentBar }
-            inputBar
+            Group {
+                if !attachments.isEmpty { attachmentBar }
+                inputBar
+            }
+            .frame(maxWidth: Theme.readingWidth + 2 * Theme.Space.xl)
+            .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(Theme.canvas)
         .sheet(isPresented: $showTools) { toolsSheet }
         .onDisappear { cancel() }
     }
 
     // ── Empty state ──────────────────────────────────────────────────────────
+    // Requests that show what Pomme is for; a tap fills the box, nothing runs.
+    private static let examples: [(tool: MacToolID, title: String, prompt: String)] = [
+        (.tidyDesktop, "Tidy my Desktop", "Tidy my desktop"),
+        (.folderSizes, "What is using space", "What's taking space in my home folder?"),
+        (.findFiles, "Find a file", "Find files called "),
+        (.cleanOldDownloads, "Clean old downloads", "Clean up downloads older than 30 days"),
+    ]
+
     private var capabilities: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: Self.appIcon).font(.title2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                        Image(systemName: Self.appIcon)
+                            .font(.title2)
+                            .foregroundStyle(appState.accentColor)
+                            .accessibilityHidden(true)
                         Text("Pomme").font(.title2.weight(.semibold))
-                        Text("BETA").font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.18), in: Capsule()).foregroundStyle(.orange)
+                        PommeBadge(text: "Beta")
                     }
-                    Text("Describe one thing you want done on your Mac. I'll pick the right tool and, for anything that changes files, show you a preview to approve first. Deletes go to the Trash.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 10)], spacing: 10) {
-                        ForEach(MacTool.all) { tool in
-                            HStack(spacing: 11) {
-                                Image(systemName: tool.icon).font(.system(size: 18))
-                                    .foregroundStyle(tool.destructive ? .orange : appState.accentColor).frame(width: 24)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tool.title).font(.body.weight(.medium))
-                                    Text(tool.blurb).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
-                                }
-                                Spacer()
-                            }
-                            .padding(12)
-                            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-                    Text("Try: “tidy my desktop”, “find files called invoice”, “what's taking space on my Mac?”, “move report.pdf to ~/Documents”.")
-                        .font(.footnote).foregroundStyle(.tertiary).padding(.top, 2)
+                    Text("Describe one thing you want done on your Mac. Pomme picks the right tool, and anything that changes your files is shown to you first. Deleted files go to the Trash.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(24).frame(maxWidth: 760)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Space.s),
+                                    GridItem(.flexible(), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
+                    ForEach(Self.examples, id: \.title) { e in
+                        SuggestionButton(icon: MacTool.by(e.tool).icon, title: e.title) { input = e.prompt }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Text("What Pomme can do")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Theme.Space.s)],
+                              spacing: Theme.Space.s) {
+                        ForEach(MacTool.all) { tool in PommeToolRow(tool: tool, accent: appState.accentColor) }
+                    }
+                }
             }
+            .frame(maxWidth: Theme.readingWidth, alignment: .leading)
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.vertical, Theme.Space.xxl)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -104,114 +124,61 @@ struct MacHelperChatView: View {
     private func messageView(_ msg: Message) -> some View {
         if msg.role == "user" {
             HStack {
-                Spacer(minLength: 60)
-                VStack(alignment: .trailing, spacing: 6) {
+                Spacer(minLength: 96)
+                VStack(alignment: .trailing, spacing: Theme.Space.s) {
                     if !msg.fileResults.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(msg.fileResults, id: \.self) { path in
-                                HStack(spacing: 5) {
-                                    FileIconView(path: path, size: 15)
-                                    Text((path as NSString).lastPathComponent).font(.caption).lineLimit(1)
-                                }
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background(Color(NSColor.controlBackgroundColor), in: Capsule())
-                                .overlay(Capsule().stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
-                            }
+                        HStack(spacing: Theme.Space.s) {
+                            ForEach(msg.fileResults, id: \.self) { path in FileChip(path: path) }
                         }
                     }
                     if !msg.content.isEmpty {
-                        Text(msg.content).font(.body)
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(appState.accentColor, in: RoundedRectangle(cornerRadius: 16))
-                            .foregroundStyle(.white)
+                        Text(msg.content)
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, Theme.Space.l)
+                            .padding(.vertical, Theme.Space.s + 2)
+                            .background(appState.accentColor,
+                                        in: RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+                            .foregroundStyle(appState.accentColor.readableForeground)
+                            .accessibilityLabel("You: \(msg.content)")
                     }
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 5) {
-                    ProviderIconView(modelName: msg.modelName, size: 16)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(spacing: Theme.Space.s) {
+                    ProviderIconView(modelName: msg.modelName, size: 18)
+                        .accessibilityHidden(true)
                     Text(msg.modelName.isEmpty ? "Model" : msg.modelName)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
+                    Text(msg.timestamp, format: .dateTime.hour().minute())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                if msg.content.isEmpty && msg.isStreaming && preview == nil {
-                    HStack(spacing: 8) {
+                .accessibilityElement(children: .combine)
+                if msg.content.isEmpty && msg.isStreaming && preview == nil && msg.error.isEmpty {
+                    HStack(spacing: Theme.Space.s) {
                         TypingIndicator()
-                        Text(loadingModel ? warmup : "Thinking…").font(.subheadline).foregroundStyle(.secondary)
+                        Text(loadingModel ? warmup : "Thinking…").font(.callout).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, Theme.Space.xs)
+                    .accessibilityElement(children: .combine)
                 }
                 if !msg.agentSteps.isEmpty {
                     AgentStepsView(steps: msg.agentSteps, activeStage: msg.isStreaming ? msg.agentStageName : nil)
                 }
                 if !msg.content.isEmpty { MarkdownText(msg.content).textSelection(.enabled) }
+                if !msg.error.isEmpty { ErrorCallout(text: msg.error, onRetry: nil) }
                 if !msg.fileResults.isEmpty { FileResults(paths: msg.fileResults, accent: appState.accentColor) }
-                if msg.isStreaming, let p = preview { confirmCard(p) }
+                if msg.isStreaming, let p = preview {
+                    PommeReviewCard(plan: p.plan, accent: appState.accentColor,
+                                    onDecline: { resolve(.decline) }, onAccept: { resolve(.accept) })
+                }
                 if !msg.isStreaming && showTokenInfo && msg.tokenCount > 0 {
                     ContextUsageBadge(tokenCount: msg.tokenCount, contextFraction: msg.contextFraction)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // ── Preview card ─────────────────────────────────────────────────────────
-    private func confirmCard(_ p: PreviewInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill").font(.title3).foregroundStyle(appState.accentColor)
-                Text("Proposed action").font(.headline)
-            }
-            Text(p.plan.confirmText).font(.body).foregroundStyle(.primary)
-            planItems(p.plan)
-            HStack {
-                Spacer()
-                Button("Decline") { resolve(.decline) }.buttonStyle(.bordered).controlSize(.large)
-                Button("Accept") { resolve(.accept) }.buttonStyle(.borderedProminent).controlSize(.large)
-            }
-        }
-        .padding(16)
-        .background(appState.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(appState.accentColor.opacity(0.4), lineWidth: 1.5))
-    }
-
-    @ViewBuilder
-    private func planItems(_ plan: MacActionPlan) -> some View {
-        let rows = previewRows(plan)
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rows.prefix(40).enumerated()), id: \.offset) { _, r in
-                    HStack(spacing: 9) {
-                        FileIconView(path: r.iconPath, size: 22)
-                        Text(r.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                        if let dest = r.dest {
-                            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
-                            if dest == "Trash" {
-                                Image(systemName: "trash").font(.subheadline).foregroundStyle(.secondary)
-                            } else { FileIconView(path: dest, size: 16) }
-                            Text(dest).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer()
-                        if FileManager.default.fileExists(atPath: r.iconPath) { RevealInFinderButton(path: r.iconPath) }
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                }
-                if rows.count > 40 {
-                    Text("+ \(rows.count - 40) more").font(.caption).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                }
-            }
-            .background(Color(NSColor.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        }
-    }
-
-    private struct PreviewRow { let iconPath: String; let name: String; let dest: String? }
-    private func previewRows(_ plan: MacActionPlan) -> [PreviewRow] {
-        switch plan.kind {
-        case .move:  return plan.moves.map { PreviewRow(iconPath: $0.from, name: ($0.from as NSString).lastPathComponent, dest: ($0.to as NSString).deletingLastPathComponent) }
-        case .trash: return plan.trashPaths.map { PreviewRow(iconPath: $0, name: ($0 as NSString).lastPathComponent, dest: "Trash") }
-        case .mkdir: return [PreviewRow(iconPath: plan.mkdirPath, name: (plan.mkdirPath as NSString).lastPathComponent, dest: (plan.mkdirPath as NSString).deletingLastPathComponent)]
-        case .quitApp: return []
         }
     }
 
@@ -224,21 +191,24 @@ struct MacHelperChatView: View {
     // ── Attachments ──────────────────────────────────────────────────────────
     private var attachmentBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.s) {
                 ForEach(attachments, id: \.self) { url in
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Space.xs + 2) {
                         FileIconView(path: url.path, size: 16)
                         Text(url.lastPathComponent).font(.caption).lineLimit(1)
                         Button { attachments.removeAll { $0 == url } } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(url.lastPathComponent)")
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .padding(.horizontal, Theme.Space.s)
+                    .padding(.vertical, Theme.Space.xs + 1)
+                    .background(Theme.fill, in: Capsule())
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 6)
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.top, Theme.Space.s)
         }
     }
 
@@ -297,7 +267,13 @@ struct MacHelperChatView: View {
         task = Task { @MainActor in
             let loaded = await NativeEngine.shared.ensureLoaded(path: path, nCtx: nCtx, kvQuant: kvQuant)
             loadingModel = false
-            guard loaded else { finishNote(msgId, "Couldn't load the model."); busy = false; return }
+            guard loaded else {
+                chatStore.setMessageError(id: msgId, inChatId: chatId,
+                                          error: EngineError.modelLoadFailed.localizedDescription)
+                chatStore.finishMessage(id: msgId, inChatId: chatId)
+                busy = false
+                return
+            }
 
             // ONE model call: which tool?
             let raw = await NativeEngine.shared.complete(system: MacAgent.resolveSystem(),
@@ -324,9 +300,9 @@ struct MacHelperChatView: View {
         let result: MacToolResult
         do { result = try await compute(toolId, args, msgId: msgId) }
         catch {
-            chatStore.setAgentStepContent(msgId: msgId, inChatId: chatId, content: "⚠️ \(error.localizedDescription)")
+            chatStore.setAgentStepContent(msgId: msgId, inChatId: chatId, content: "Stopped: \(error.localizedDescription)")
             chatStore.setAgentStage(msgId: msgId, inChatId: chatId, stageName: nil)
-            chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: error.localizedDescription)
+            chatStore.setMessageError(id: msgId, inChatId: chatId, error: error.localizedDescription)
             return
         }
         chatStore.setAgentStepContent(msgId: msgId, inChatId: chatId, content: result.summary)
@@ -347,7 +323,7 @@ struct MacHelperChatView: View {
             chatStore.setAgentStage(msgId: msgId, inChatId: chatId, stageName: plan.kind == .trash ? "Moving to Trash" : "Applying")
             let n = await apply(plan, msgId: msgId)
             chatStore.setAgentStage(msgId: msgId, inChatId: chatId, stageName: nil)
-            chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "✓ \(applied(plan, n))")
+            chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "Done. \(applied(plan, n))")
         case .decline:
             chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "Okay, I won't make that change.")
         }
@@ -437,10 +413,10 @@ struct MacHelperChatView: View {
 
     private func applied(_ plan: MacActionPlan, _ n: Int) -> String {
         switch plan.kind {
-        case .trash:   return "Moved \(n) item(s) to the Trash."
+        case .trash:   return "Moved \(MacToolbox.count(n, "item", "items")) to the Trash."
         case .mkdir:   return "Created the folder."
         case .quitApp: return "Quit \(plan.appName)."
-        case .move:    return "Moved \(n) file(s)."
+        case .move:    return "Moved \(MacToolbox.count(n, "file", "files"))."
         }
     }
 
@@ -456,28 +432,17 @@ struct MacHelperChatView: View {
                 Spacer()
                 Button("Done") { showTools = false }.keyboardShortcut(.cancelAction)
             }
-            .padding(16)
+            .padding(Theme.Space.l)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(MacTool.all) { tool in
-                        HStack(spacing: 11) {
-                            Image(systemName: tool.icon).font(.system(size: 17))
-                                .foregroundStyle(tool.destructive ? .orange : appState.accentColor).frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tool.title).font(.body.weight(.medium))
-                                Text(tool.blurb).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if tool.destructive { Text("asks first").font(.caption2).foregroundStyle(.orange) }
-                        }
-                        .padding(10).background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-                    }
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    ForEach(MacTool.all) { tool in PommeToolRow(tool: tool, accent: appState.accentColor) }
                 }
-                .padding(16)
+                .padding(Theme.Space.l)
             }
         }
-        .frame(width: 460, height: 520)
+        .frame(width: 480, height: 540)
+        .background(Theme.canvas)
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -491,10 +456,6 @@ struct MacHelperChatView: View {
         var m = Message(role: "assistant", modelName: modelName); m.isStreaming = true
         chatStore.addMessage(m, toChatId: chatId)
         return m.id
-    }
-    private func finishNote(_ msgId: UUID, _ text: String) {
-        chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: text)
-        chatStore.finishMessage(id: msgId, inChatId: chatId)
     }
     private func cancel() {
         task?.cancel()
@@ -516,11 +477,11 @@ private struct FileResults: View {
         let url = URL(fileURLWithPath: path)
         let v = try? url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .isDirectoryKey])
         let isDir = v?.isDirectory == true
-        let size = isDir ? "—" : (v?.fileSize).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—"
-        var created = "—"
+        let size = isDir ? "–" : (v?.fileSize).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "–"
+        var created = "–"
         if let d = v?.creationDate { let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .none; created = df.string(from: d) }
         let e = (path as NSString).pathExtension
-        let ext = isDir ? "Folder" : (e.isEmpty ? "—" : e.uppercased())
+        let ext = isDir ? "Folder" : (e.isEmpty ? "–" : e.uppercased())
         return Meta(size: size, created: created, ext: ext)
     }
 
@@ -551,7 +512,7 @@ private struct FileResults: View {
                     cell(56) { Text("Type") }
                     cell(120, .center) { Text("Actions") }
                 }
-                .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color.primary.opacity(0.04))
                 Divider().opacity(0.4)
@@ -579,12 +540,175 @@ private struct FileResults: View {
                 }
                 .frame(maxHeight: paths.count > 8 ? 280 : .infinity)
                 if paths.count > 200 {
-                    Text("+ \(paths.count - 200) more").font(.caption2).foregroundStyle(.tertiary)
+                    Text("+ \(paths.count - 200) more").font(.caption2).foregroundStyle(.secondary)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                 }
             }
         }
-        .background(Color(NSColor.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
+        .card(radius: Theme.Radius.m)
     }
 }
+
+// MARK: - Pieces
+
+/// A small grey label, e.g. "Beta" or "Asks first". Text, not only color, so it
+/// reads the same in VoiceOver and for color-blind users.
+struct PommeBadge: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Theme.Space.s - 2)
+            .padding(.vertical, Theme.Space.xxs)
+            .background(Theme.fill, in: Capsule())
+    }
+}
+
+/// One tool in the capabilities list and the tools sheet.
+struct PommeToolRow: View {
+    let tool: MacTool
+    let accent: Color
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
+            Image(systemName: tool.icon)
+                .font(.system(size: 17))
+                .foregroundStyle(accent)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                HStack(spacing: Theme.Space.s) {
+                    Text(tool.title).font(.callout.weight(.medium))
+                    if tool.destructive { PommeBadge(text: "Asks first") }
+                }
+                Text(tool.blurb)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A linked file shown above the user's message.
+private struct FileChip: View {
+    let path: String
+    var body: some View {
+        HStack(spacing: Theme.Space.xs + 1) {
+            FileIconView(path: path, size: 15)
+            Text((path as NSString).lastPathComponent).font(.caption).lineLimit(1)
+        }
+        .padding(.horizontal, Theme.Space.s)
+        .padding(.vertical, Theme.Space.xs + 1)
+        .background(Theme.fill, in: Capsule())
+    }
+}
+
+/// The proposed change, shown before anything happens to the user's files.
+/// The main button says exactly what it does.
+struct PommeReviewCard: View {
+    let plan: MacActionPlan
+    let accent: Color
+    let onDecline: () -> Void
+    let onAccept: () -> Void
+
+    private var acceptTitle: String {
+        switch plan.kind {
+        case .trash:   return "Move to Trash"
+        case .move:    return plan.count == 1 ? "Move File" : "Move Files"
+        case .mkdir:   return "Create Folder"
+        case .quitApp: return "Quit \(plan.appName)"
+        }
+    }
+
+    private struct Row { let iconPath: String; let name: String; let dest: String? }
+    private var rows: [Row] {
+        switch plan.kind {
+        case .move:
+            return plan.moves.map { Row(iconPath: $0.from, name: ($0.from as NSString).lastPathComponent,
+                                        dest: ($0.to as NSString).deletingLastPathComponent) }
+        case .trash:
+            return plan.trashPaths.map { Row(iconPath: $0, name: ($0 as NSString).lastPathComponent, dest: "Trash") }
+        case .mkdir:
+            return [Row(iconPath: plan.mkdirPath, name: (plan.mkdirPath as NSString).lastPathComponent,
+                        dest: (plan.mkdirPath as NSString).deletingLastPathComponent)]
+        case .quitApp:
+            return []
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "checklist")
+                    .foregroundStyle(accent)
+                    .accessibilityHidden(true)
+                Text("Review before anything changes").font(.headline)
+            }
+            Text(plan.confirmText)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.prefix(40).enumerated()), id: \.offset) { i, r in
+                        if i > 0 { Divider().opacity(0.5) }
+                        HStack(spacing: Theme.Space.s) {
+                            FileIconView(path: r.iconPath, size: 20)
+                            Text(r.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                            if let dest = r.dest {
+                                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityLabel("to")
+                                if dest == "Trash" {
+                                    Image(systemName: "trash").font(.callout).foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                } else {
+                                    FileIconView(path: dest, size: 16)
+                                }
+                                Text(dest).font(.callout).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer(minLength: 0)
+                            if FileManager.default.fileExists(atPath: r.iconPath) {
+                                RevealInFinderButton(path: r.iconPath)
+                            }
+                        }
+                        .padding(.horizontal, Theme.Space.m)
+                        .padding(.vertical, Theme.Space.s - 2)
+                        .accessibilityElement(children: .combine)
+                    }
+                    if rows.count > 40 {
+                        Text("+ \(rows.count - 40) more").font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s - 2)
+                    }
+                }
+                .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
+                    .strokeBorder(Theme.hairline.opacity(0.6), lineWidth: 1))
+            }
+
+            HStack(spacing: Theme.Space.s) {
+                Text(plan.kind == .trash ? "You can put items back from the Trash." : "Nothing happens until you choose.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Decline", action: onDecline).controlSize(.large)
+                Button(acceptTitle, action: onAccept)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            }
+        }
+        .padding(Theme.Space.l)
+        .card(radius: Theme.Radius.l)
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous)
+            .strokeBorder(accent.opacity(0.5), lineWidth: 1.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Proposed change")
+    }
+}
+

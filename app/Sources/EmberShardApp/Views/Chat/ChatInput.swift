@@ -21,6 +21,7 @@ struct ChatInputView: View {
     var onToggle: (() -> Void)? = nil
     var onShowTools: (() -> Void)? = nil   // macOS Helper: list available tools
     var onAttach: (() -> Void)? = nil      // macOS Helper: link a file/folder
+    var placeholder: String? = nil         // replaces "Message <model>" when set
 
     @EnvironmentObject var appState: AppState
     @State private var focused: Bool = false
@@ -50,7 +51,7 @@ struct ChatInputView: View {
                 // Text area (Enter = send, Shift+Enter = newline)
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Message \(showModelPicker ? activeModelName : "Embershard")")
+                        Text(placeholder ?? "Message \(showModelPicker ? activeModelName : "Embershard")")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, Theme.Space.l)

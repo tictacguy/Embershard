@@ -46,6 +46,33 @@ final class ScreenshotTests: XCTestCase {
                            name: "\(failed ? "error" : "new-chat")-\(suffix)")
             }
 
+            for answered in [true, false] {
+                let (store, id) = DemoContent.arenaChat(answered: answered)
+                try render(app(chats: store, models: DemoContent.modelStore(),
+                               state: DemoContent.appState(selecting: id)),
+                           size: CGSize(width: 1280, height: 800), dark: dark,
+                           name: "\(answered ? "arena" : "arena-new")-\(suffix)")
+            }
+
+            for empty in [true, false] {
+                let (store, id) = DemoContent.pommeChat(empty: empty)
+                try render(app(chats: store, models: DemoContent.modelStore(),
+                               state: DemoContent.appState(selecting: id)),
+                           size: CGSize(width: 1280, height: 800), dark: dark,
+                           name: "\(empty ? "pomme" : "pomme-results")-\(suffix)")
+            }
+
+            // The review step on its own: it only appears while a request waits for an answer.
+            try render(PommeReviewCard(plan: DemoContent.reviewPlan, accent: Theme.ember,
+                                       onDecline: {}, onAccept: {})
+                        .tint(Theme.ember)
+                        .padding(Theme.Space.xl)
+                        .background(Theme.canvas)
+                        .environments(chats: chats, models: DemoContent.modelStore(),
+                                      state: DemoContent.appState(selecting: nil)),
+                       size: CGSize(width: 760, height: 420), dark: dark, sheet: true,
+                       name: "pomme-review-\(suffix)")
+
             for tab in [SettingsView.Tab.models, .display] {
                 try render(SettingsSheet(tab: tab)
                             .background(Theme.canvas)
