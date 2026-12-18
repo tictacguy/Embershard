@@ -2,7 +2,7 @@ import SwiftUI
 import EmberShardBridge
 
 struct SettingsView: View {
-    private enum Tab: String, CaseIterable, Identifiable {
+    enum Tab: String, CaseIterable, Identifiable {
         case display   = "Display"
         case inference = "Inference"
         case models    = "Models"
@@ -20,7 +20,9 @@ struct SettingsView: View {
         }
     }
 
-    @State private var tab: Tab = .display
+    @State private var tab: Tab
+
+    init(tab: Tab = .display) { _tab = State(initialValue: tab) }
 
     var body: some View {
         TabView(selection: $tab) {

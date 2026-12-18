@@ -5,7 +5,7 @@ struct ModelBrowserView: View {
     @EnvironmentObject var modelStore: LocalModelStore
     @StateObject private var downloader = ModelDownloader.shared
     @StateObject private var hf         = HuggingFaceService.shared
-    @StateObject private var scanner    = HardwareScanner.shared
+    @EnvironmentObject private var scanner: HardwareScanner
 
     @State private var searchText = ""
     @State private var showFilePicker = false
@@ -224,7 +224,7 @@ private struct ModelRow: View {
     @EnvironmentObject var modelStore: LocalModelStore
 
     private var state: DownloadState { downloader.states[model.id] ?? .idle }
-    private var isInstalled: Bool { downloader.localPath(for: model) != nil }
+    private var isInstalled: Bool { modelStore.installed(model) != nil }
     private var availability: HFModelEntry.Availability { model.availability(ramGB: ramGB) }
 
     var body: some View {

@@ -4,6 +4,9 @@ struct SidebarView: View {
     @EnvironmentObject var chatStore:  ChatStore
     @EnvironmentObject var appState:   AppState
     @EnvironmentObject var modelStore: LocalModelStore
+    @EnvironmentObject var skillsStore: SkillsStore
+    @EnvironmentObject var scanner: HardwareScanner
+    @EnvironmentObject var avatars: HFAvatarStore
 
     @State private var searchText = ""
     @State private var showNewProject = false
@@ -162,6 +165,9 @@ struct SidebarView: View {
             SettingsSheet(isPresented: $showSettings)
                 .environmentObject(modelStore)
                 .environmentObject(appState)
+                .environmentObject(skillsStore)
+                .environmentObject(scanner)
+                .environmentObject(avatars)
         }
         .sheet(item: $renamingProject) { project in
             VStack(alignment: .leading, spacing: 16) {
@@ -508,6 +514,7 @@ struct ProjectIconPicker: View {
 
 struct SettingsSheet: View {
     @Binding var isPresented: Bool
+    var tab: SettingsView.Tab = .display
     @EnvironmentObject var modelStore: LocalModelStore
     @EnvironmentObject var appState: AppState
 
@@ -530,9 +537,7 @@ struct SettingsSheet: View {
             .padding(.top, 16)
             .padding(.bottom, 8)
 
-            SettingsView()
-                .environmentObject(modelStore)
-                .environmentObject(appState)
+            SettingsView(tab: tab)
         }
         .frame(width: 640, height: 520)
     }

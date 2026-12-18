@@ -6,7 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var appState:   AppState
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @ObservedObject private var updater = UpdateChecker.shared
+    @EnvironmentObject private var updater: UpdateChecker
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -42,7 +42,6 @@ struct ContentView: View {
         } message: {
             Text(chatStore.storageNotice ?? "")
         }
-        .task { await updater.check() }
         .onChange(of: appState.newChatRequested) { _, requested in
             if requested { showNewChatPicker = true; appState.newChatRequested = false }
         }

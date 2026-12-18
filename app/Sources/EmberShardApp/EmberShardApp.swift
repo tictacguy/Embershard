@@ -8,6 +8,7 @@ struct EmberShardApp: App {
     @StateObject private var modelStore  = LocalModelStore.shared
     @StateObject private var appState    = AppState.shared
     @StateObject private var skillsStore = SkillsStore.shared
+    @StateObject private var updater     = UpdateChecker.shared
 
     var body: some Scene {
         WindowGroup {
@@ -16,7 +17,11 @@ struct EmberShardApp: App {
                 .environmentObject(modelStore)
                 .environmentObject(appState)
                 .environmentObject(skillsStore)
+                .environmentObject(updater)
+                .environmentObject(HardwareScanner.shared)
+                .environmentObject(HFAvatarStore.shared)
                 .tint(appState.accentColor)
+                .task { await updater.check() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
@@ -69,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class AppState: ObservableObject {
-    static let shared = AppState()
+    static let shared = AppState(defaults: .standard)
 
     @Published var selectedChatId: UUID?
     @Published var selectedProjectId: UUID?
@@ -82,7 +87,12 @@ final class AppState: ObservableObject {
         didSet { saveAccentColor() }
     }
 
-    private init() { loadAccentColor() }
+    private let defaults: UserDefaults?   // nil: in memory only (previews, screenshots)
+
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        loadAccentColor()
+    }
 
     func requestNewChat() {
         newChatRequested = true
@@ -107,11 +117,11 @@ final class AppState: ObservableObject {
         let r = c.redComponent
         let g = c.greenComponent
         let b = c.blueComponent
-        UserDefaults.standard.set("\(r),\(g),\(b)", forKey: "es_accent_rgb")
+        defaults?.set("\(r),\(g),\(b)", forKey: "es_accent_rgb")
     }
 
     private func loadAccentColor() {
-        guard let str = UserDefaults.standard.string(forKey: "es_accent_rgb") else { return }
+        guard let str = defaults?.string(forKey: "es_accent_rgb") else { return }
         let parts = str.split(separator: ",").compactMap { Double($0) }
         guard parts.count == 3 else { return }
         accentColor = Color(red: parts[0], green: parts[1], blue: parts[2])

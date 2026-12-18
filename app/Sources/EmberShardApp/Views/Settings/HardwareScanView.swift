@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct HardwareScanView: View {
-    @StateObject private var scanner = HardwareScanner.shared
+    @EnvironmentObject private var scanner: HardwareScanner
     @State private var isScanning = false
 
     var body: some View {

@@ -6,8 +6,11 @@ import AppKit
 // network, so it never blocks or breaks the row.
 @MainActor
 final class HFAvatarStore: ObservableObject {
-    static let shared = HFAvatarStore()
+    static let shared = HFAvatarStore(online: true)
     @Published private var images: [String: NSImage] = [:]
+    private let online: Bool   // false: never fetch, always show the bundled icon
+
+    init(online: Bool) { self.online = online }
     private var inFlight = Set<String>()
     private var failed = Set<String>()
 
@@ -15,7 +18,7 @@ final class HFAvatarStore: ObservableObject {
 
     func load(_ publisher: String) {
         let key = publisher.lowercased()
-        guard !key.isEmpty, images[key] == nil, !inFlight.contains(key), !failed.contains(key) else { return }
+        guard online, !key.isEmpty, images[key] == nil, !inFlight.contains(key), !failed.contains(key) else { return }
         inFlight.insert(key)
         Task {
             let img = await Self.fetch(key)
@@ -49,7 +52,7 @@ final class HFAvatarStore: ObservableObject {
 struct HFAvatarView: View {
     let repoId: String          // "org/name"
     var size: CGFloat = 24
-    @ObservedObject private var store = HFAvatarStore.shared
+    @EnvironmentObject private var store: HFAvatarStore
 
     private var publisher: String { repoId.split(separator: "/").first.map(String.init) ?? repoId }
 

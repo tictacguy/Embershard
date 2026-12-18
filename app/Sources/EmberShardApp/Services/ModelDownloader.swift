@@ -57,16 +57,6 @@ final class ModelDownloader: NSObject, ObservableObject {
         states[model.id] = .idle
     }
 
-    func localPath(for model: HFModelEntry) -> String? {
-        let url = Self.modelsDirectory.appendingPathComponent(model.filename)
-        if FileManager.default.fileExists(atPath: url.path) { return url.path }
-        // Also check if any installed model contains this filename
-        let installed = LocalModelStore.shared.models
-        if let match = installed.first(where: { $0.path.contains(model.filename) || $0.name.lowercased().contains(model.name.lowercased()) }) {
-            return match.path
-        }
-        return nil
-    }
 }
 
 // MARK: - URLSessionDownloadDelegate
