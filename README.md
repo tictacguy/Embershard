@@ -59,9 +59,12 @@ Beta, but the core is measured rather than asserted:
   ggml kernels and decode is bound by memory bandwidth.
 - **One engine for everything.** Plain chat and the planner → executor agent
   pipeline both run on `es_gx`; llama.cpp is not in the inference path.
-- **Tokenizer parity.** Token IDs match llama.cpp across the test corpus, with
-  two backends: byte-level BPE (`gpt2`: `llama-bpe`, `qwen2`) and SentencePiece
-  (`llama`/SPM: Llama 2, Mistral v0.1/v0.2, TinyLlama).
+- **Tokenizer parity.** Two backends: byte-level BPE (`gpt2`: `llama-bpe`,
+  `qwen2`) and SentencePiece (`llama`/SPM: Llama 2, Mistral v0.1/v0.2,
+  TinyLlama). For BPE, token IDs match llama.cpp on the whole wikitext-2 test
+  split and on a multilingual corpus (`bench/tok_corpus.txt`: CJK, Arabic,
+  Devanagari, emoji, math, Unicode spaces), checked with Qwen 2.5 and Llama 3.2.
+  SentencePiece is checked on the built-in cases.
 - **Sharded GGUFs** (`-00001-of-N`) load by following the split metadata.
 
 ## Limits
@@ -128,12 +131,13 @@ above are produced, not a claim taken on faith:
 # token sequences.
 ./build/test_gx /path/to/model.gguf "The capital of France is" 32
 
-# Tokenizer: es_tok vs llama_tokenize over a corpus.
-./build/tok_test /path/to/model.gguf
+# Tokenizer: es_tok vs llama_tokenize on the built-in cases, plus an optional
+# corpus compared line by line and as a whole.
+./build/tok_test /path/to/model.gguf bench/tok_corpus.txt
 ```
 
 Pass criteria: argmax agrees, cosine > 0.999, greedy sequences identical,
-tokenizer 12/12 cases byte-for-byte.
+tokenizer identical on the built-in cases and on every line of the corpus.
 
 Generation with no libllama in the link at all:
 
