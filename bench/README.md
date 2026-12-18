@@ -22,6 +22,18 @@ GPU (`ALLOW_BATTERY=1` and `ALLOW_GPU_PEERS=1` override this for test runs). Set
 `BIN=build-other/bench_gx` to measure another build, and `MODELS="a.gguf"` or
 `ABLATION_MODEL=""` to run a subset.
 
+To compare two builds of es_gx (before and after an engine change), use
+`run_ab.sh`: same interleaving and the same guards, with each line tagged by
+binary, and a table of B / A decode ratios that also checks the generated text
+is identical:
+
+```sh
+BIN_A=build-before/bench_gx BIN_B=build-after/bench_gx ./bench/run_ab.sh my-ab
+```
+
+The guards for power and other model servers live in `conditions.sh`, shared
+by both scripts.
+
 ## What is measured
 
 - **speed**: prefill tok/s, time to first token, decode tok/s for 128 tokens,
