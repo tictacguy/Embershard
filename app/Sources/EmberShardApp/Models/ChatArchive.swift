@@ -12,6 +12,9 @@ import Foundation
 // - a damaged chat or message is skipped on its own instead of taking the
 //   whole file (or the whole chat) with it, and the original file is kept
 //   aside so nothing is lost for good.
+//
+// Chats are private: the folders are 0700 and every file written here is 0600,
+// including files created by older versions, which are tightened on launch.
 final class ChatArchive {
     struct Snapshot: Codable {
         var projects: [Project]
@@ -38,7 +41,9 @@ final class ChatArchive {
 
     init(directory: URL) {
         self.directory = directory
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        makePrivateDirectory(directory)
+        makePrivateDirectory(backupDirectory)
+        for url in [file] + backups() where fm.fileExists(atPath: url.path) { makePrivateFile(url) }
     }
 
     // MARK: Loading
@@ -92,6 +97,7 @@ final class ChatArchive {
         }
         do {
             try data.write(to: file, options: .atomic)
+            makePrivateFile(file)
         } catch {
             NSLog("Embershard: could not save chats: \(error.localizedDescription)")
         }
@@ -108,9 +114,10 @@ final class ChatArchive {
 
     private func backUpCurrentFile() {
         guard fm.fileExists(atPath: file.path) else { return }
-        try? fm.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
+        makePrivateDirectory(backupDirectory)
         let dest = backupDirectory.appendingPathComponent("chats-\(Self.stamp()).json")
         try? fm.copyItem(at: file, to: dest)
+        makePrivateFile(dest)
         for old in backups().dropFirst(Self.keepBackups) { try? fm.removeItem(at: old) }
     }
 
@@ -118,7 +125,20 @@ final class ChatArchive {
     private func keepAside(_ url: URL, reason: String, move: Bool = false) -> URL {
         let dest = directory.appendingPathComponent("chats.\(reason)-\(Self.stamp()).json")
         if move { try? fm.moveItem(at: url, to: dest) } else { try? fm.copyItem(at: url, to: dest) }
+        makePrivateFile(dest)
         return dest
+    }
+
+    // MARK: Permissions
+
+    private func makePrivateDirectory(_ url: URL) {
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+    }
+
+    private func makePrivateFile(_ url: URL) {
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     // Sortable and unique enough: two backups in the same millisecond are not a concern.

@@ -159,4 +159,55 @@ final class ChatArchiveTests: XCTestCase {
         }
         XCTAssertEqual(ChatArchive(directory: dir).backups().count, ChatArchive.keepBackups)
     }
+
+    // MARK: Permissions
+
+    private func mode(_ url: URL) throws -> Int {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        return try XCTUnwrap(attrs[.posixPermissions] as? NSNumber).intValue & 0o777
+    }
+
+    func testNewFilesAndFoldersArePrivate() throws {
+        let fresh = dir.appendingPathComponent("new/Embershard", isDirectory: true)
+        for _ in 0..<2 {   // second launch makes a backup
+            let a = ChatArchive(directory: fresh)
+            a.save(snapshot([chat("a", messages: ["secret"])]))
+            a.flush()
+        }
+        let a = ChatArchive(directory: fresh)
+        XCTAssertEqual(try mode(fresh), 0o700)
+        XCTAssertEqual(try mode(a.backupDirectory), 0o700)
+        XCTAssertEqual(try mode(a.file), 0o600)
+        let backup = try XCTUnwrap(a.backups().first)
+        XCTAssertEqual(try mode(backup), 0o600)
+    }
+
+    func testExistingFilesAreTightenedOnLaunch() throws {
+        let fm = FileManager.default
+        saveAndFlush(snapshot([chat("a", messages: ["1"])]))
+        saveAndFlush(snapshot([chat("a", messages: ["1"])]))   // creates a backup
+        let a = ChatArchive(directory: dir)
+        let backup = try XCTUnwrap(a.backups().first)
+        // What an older version left behind.
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: a.backupDirectory.path)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: a.file.path)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: backup.path)
+
+        _ = ChatArchive(directory: dir)
+        XCTAssertEqual(try mode(dir), 0o700)
+        XCTAssertEqual(try mode(a.backupDirectory), 0o700)
+        XCTAssertEqual(try mode(a.file), 0o600)
+        XCTAssertEqual(try mode(backup), 0o600)
+    }
+
+    func testFilesKeptAsideArePrivate() throws {
+        try writeRaw(["projects": [], "chats": [["id": "not a uuid"]]])   // partly unreadable
+        try FileManager.default.setAttributes([.posixPermissions: 0o644],
+                                              ofItemAtPath: dir.appendingPathComponent("chats.json").path)
+        guard case .partial(_, _, let kept) = ChatArchive(directory: dir).load() else {
+            return XCTFail("expected partial")
+        }
+        XCTAssertEqual(try mode(kept), 0o600)
+    }
 }
