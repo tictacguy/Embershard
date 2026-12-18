@@ -32,20 +32,39 @@ struct ChatView: View {
     }
 
     private var emptyTitle: some View {
-        HStack(spacing: 10) {
-            if let img = logoImage {
-                Image(nsImage: img).resizable().renderingMode(.template)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 26, height: 26)
-                    .foregroundStyle(.secondary)
-            } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(.secondary)
+        VStack(spacing: Theme.Space.s) {
+            Group {
+                if let img = logoImage {
+                    Image(nsImage: img).resizable().renderingMode(.template).aspectRatio(contentMode: .fit)
+                } else {
+                    Image(systemName: "flame").resizable().aspectRatio(contentMode: .fit)
+                }
             }
-            Text("Embershard")
-                .font(.title2.weight(.regular))
+            .frame(width: 36, height: 36)
+            .foregroundStyle(appState.accentColor)
+            .accessibilityHidden(true)
+            Text("Start a conversation")
+                .font(.title2.weight(.semibold))
+            Text("\(activeModelName) runs on this Mac. Nothing you type leaves it.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    // Starting points for an empty chat; a tap fills the box, nothing is sent.
+    private static let suggestions: [(icon: String, title: String, prompt: String)] = [
+        ("text.alignleft", "Summarize a text", "Summarize this in five bullet points:\n\n"),
+        ("chevron.left.forwardslash.chevron.right", "Explain some code", "Explain what this code does, step by step:\n\n"),
+        ("envelope", "Draft an email", "Write a short, friendly email that "),
+        ("lightbulb", "Brainstorm ideas", "Give me ten ideas for "),
+    ]
+
+    private var suggestionGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Space.s),
+                            GridItem(.flexible(), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
+            ForEach(Self.suggestions, id: \.title) { s in
+                SuggestionButton(icon: s.icon, title: s.title) { inputText = s.prompt }
+            }
         }
     }
 
@@ -61,15 +80,19 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if messages.isEmpty {
                 Spacer()
-                VStack(spacing: 16) {
+                VStack(spacing: Theme.Space.xl) {
                     emptyTitle
-                    chatInputView.frame(maxWidth: 620)
+                    chatInputView
+                    suggestionGrid.padding(.horizontal, Theme.Space.l)
                 }
+                .frame(maxWidth: Theme.readingWidth)
+                .padding(.horizontal, Theme.Space.xl)
+                Spacer()
                 Spacer()
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: Theme.Space.s) {
                             ForEach(messages) { msg in
                                 MessageBubble(
                                     message: msg,
@@ -83,7 +106,10 @@ struct ChatView: View {
                                 .onAppear { showScrollDown = false }
                                 .onDisappear { showScrollDown = true }
                         }
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: Theme.readingWidth)
+                        .padding(.horizontal, Theme.Space.xl)
+                        .padding(.vertical, Theme.Space.l)
+                        .frame(maxWidth: .infinity)
                     }
                     .onAppear { scrollToBottom(proxy) }
                     .onChange(of: messages.count)    { _, _ in scrollToBottom(proxy) }
@@ -94,13 +120,14 @@ struct ChatView: View {
                             if showScrollDown {
                                 Button { scrollToBottom(proxy) } label: {
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.callout.weight(.semibold))
                                         .frame(width: 32, height: 32)
                                         .foregroundStyle(.secondary)
                                         .background(.regularMaterial, in: Circle())
                                         .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Scroll to latest message")
                                 .transition(.opacity)
                             }
 
@@ -115,11 +142,13 @@ struct ChatView: View {
                         }
                     }
                 }
-                chatInputView   // full width once the conversation has started
+                chatInputView   // same column as the messages
+                    .frame(maxWidth: Theme.readingWidth + 2 * Theme.Space.xl)
+                    .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)   // fill so the bg is uniform
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(Theme.canvas)
     }
 
     private var chatInputView: some View {
@@ -245,8 +274,8 @@ struct ChatView: View {
             } catch {
                 await MainActor.run {
                     isLoadingModel = false
-                    chatStore.appendToMessage(id: msgId, inChatId: chatId,
-                                              piece: "\n_Error: \(error.localizedDescription)_")
+                    chatStore.setMessageError(id: msgId, inChatId: chatId,
+                                              error: error.localizedDescription)
                 }
             }
 
@@ -334,8 +363,8 @@ struct ChatView: View {
                 // partial turn -> stale KV; cancelGeneration sets nativeNeedsReplay
             } catch {
                 await MainActor.run {
-                    chatStore.appendToMessage(id: msgId, inChatId: chatId,
-                                              piece: "\n_Error: \(error.localizedDescription)_")
+                    chatStore.setMessageError(id: msgId, inChatId: chatId,
+                                              error: error.localizedDescription)
                 }
             }
             await MainActor.run {
@@ -474,8 +503,8 @@ struct ChatView: View {
                 // intentional cancel
             } catch {
                 await MainActor.run {
-                    chatStore.appendToMessage(id: msgId, inChatId: chatId,
-                                              piece: "\n_Error: \(error.localizedDescription)_")
+                    chatStore.setMessageError(id: msgId, inChatId: chatId,
+                                              error: error.localizedDescription)
                 }
             }
 
@@ -614,9 +643,10 @@ struct ChatView: View {
     }
 
     private var activeModelName: String {
-        guard !modelStore.activeModelPath.isEmpty else { return "Model" }
-        return URL(fileURLWithPath: modelStore.activeModelPath)
-            .deletingPathExtension().lastPathComponent
+        let path = modelStore.activeModelPath
+        guard !path.isEmpty else { return "Model" }
+        return modelStore.models.first { $0.path == path }?.name
+            ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -634,4 +664,31 @@ extension Double {
 }
 extension Int {
     func nonZeroOr(_ fallback: Int) -> Int { self == 0 ? fallback : self }
+}
+
+// One starting point in an empty chat.
+private struct SuggestionButton: View {
+    let icon: String
+    let title: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(title).font(.callout)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.vertical, Theme.Space.s + 2)
+            .background(isHovered ? Theme.fillHover : Theme.fill,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityHint("Fills the message box")
+    }
 }

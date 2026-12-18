@@ -2,7 +2,7 @@ import SwiftUI
 import EmberShardBridge
 
 struct SettingsView: View {
-    private enum Tab: String, CaseIterable, Identifiable {
+    enum Tab: String, CaseIterable, Identifiable {
         case display   = "Display"
         case inference = "Inference"
         case models    = "Models"
@@ -20,7 +20,9 @@ struct SettingsView: View {
         }
     }
 
-    @State private var tab: Tab = .display
+    @State private var tab: Tab
+
+    init(tab: Tab = .display) { _tab = State(initialValue: tab) }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -67,15 +69,21 @@ private struct DisplaySettingsView: View {
                 .pickerStyle(.segmented)
                 .onChange(of: appearance) { _, value in applyAppearance(value) }
 
-                HStack {
+                HStack(spacing: Theme.Space.s) {
                     Label("Accent color", systemImage: "paintpalette")
                     Spacer()
-                    ColorPicker("", selection: Binding(
+                    ForEach(Theme.accentPresets, id: \.name) { preset in
+                        AccentSwatch(name: preset.name, color: preset.color,
+                                     selected: appState.accentColor.matches(preset.color)) {
+                            appState.accentColor = preset.color
+                        }
+                    }
+                    ColorPicker("Custom accent color", selection: Binding(
                         get: { appState.accentColor },
                         set: { appState.accentColor = $0 }
                     ), supportsOpacity: false)
                     .labelsHidden()
-                    .frame(width: 44)
+                    .help("Custom color")
                 }
             }
 
@@ -94,15 +102,16 @@ private struct DisplaySettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .padding()
         .onAppear { applyAppearance(appearance) }
     }
 
+    // The packaged app's version; a build run from the source tree has none.
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
-        let v = info?["CFBundleShortVersionString"] as? String ?? "—"
-        let b = info?["CFBundleVersion"] as? String ?? "—"
-        return "\(v) (\(b))"
+        guard info?["CFBundleIdentifier"] as? String == "com.embershard.app",
+              let v = info?["CFBundleShortVersionString"] as? String else { return "Development build" }
+        let b = info?["CFBundleVersion"] as? String
+        return b.map { "\(v) (\($0))" } ?? v
     }
 
     private func applyAppearance(_ mode: String) {
@@ -262,7 +271,7 @@ private struct InferenceSettingsView: View {
                     Spacer()
                     Text("Embershard native (es_gx)").foregroundStyle(.secondary)
                 }
-                Text("Chat runs entirely on our own ggml forward pass, resident KV cache, and native tokenizer — no llama.cpp at inference time.")
+                Text("Chat runs entirely on our own ggml forward pass, resident KV cache, and native tokenizer. llama.cpp is not used at inference time.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -274,6 +283,40 @@ private struct InferenceSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .padding()
+    }
+}
+
+// MARK: - Accent swatch
+
+private struct AccentSwatch: View {
+    let name: String
+    let color: Color
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(color)
+                .frame(width: 18, height: 18)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? color : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel("\(name) accent")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+extension Color {
+    /// Same sRGB color, within rounding (saved accents go through a string).
+    func matches(_ other: Color) -> Bool {
+        guard let a = NSColor(self).usingColorSpace(.sRGB),
+              let b = NSColor(other).usingColorSpace(.sRGB) else { return false }
+        return abs(a.redComponent - b.redComponent) < 0.01
+            && abs(a.greenComponent - b.greenComponent) < 0.01
+            && abs(a.blueComponent - b.blueComponent) < 0.01
     }
 }

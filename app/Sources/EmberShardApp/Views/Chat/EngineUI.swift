@@ -90,8 +90,12 @@ struct ContextUsageBadge: View {
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 12, height: 12)
+            .accessibilityHidden(true)
             Text("\(tokenCount) tokens")
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(.caption).foregroundStyle(.secondary)
         }
+        .help("\(Int(contextFraction * 100))% of the context window in use")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tokenCount) tokens, \(Int(contextFraction * 100)) percent of the context in use")
     }
 }

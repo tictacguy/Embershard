@@ -2,12 +2,18 @@
 
 # Embershard
 
-### [⬇️ Download the latest .dmg](https://github.com/tictacguy/embershard/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/tictacguy/Embershard?label=latest%20release)](https://github.com/tictacguy/Embershard/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/github/license/tictacguy/Embershard)](LICENSE)
 
-**Latest release:** v0.1.10
+> [!NOTE]
+> **Requirements:** a Mac with Apple Silicon running macOS 14 (Sonoma) or newer.
 
-Grab the signed `.dmg` from the latest release, drag Embershard into
-Applications, and right-click → Open the first time (you'll need to approve it's opening by going to System Settings->Privacy and Security->Scroll down until "Security" section and click "Open Anyway"). No clone, no toolchain. Apple Silicon, macOS 14 or newer.
+### [⬇️ Download the latest .dmg](https://github.com/tictacguy/Embershard/releases/latest)
+
+Grab the `.dmg` from the latest release and drag Embershard into Applications. No
+clone, no toolchain. The first time you open it, macOS will block it: go to
+System Settings > Privacy & Security, scroll down to the Security section and
+click "Open Anyway".
 
 Embershard is a macOS chat app with its own LLM inference engine underneath. The
 interesting part is what *isn't* there: at inference time the chat path never
@@ -19,7 +25,12 @@ tokenizer. `ggml` is used purely as a bag of tensor kernels.
 That independence is deliberate, and so is the narrow scope: Embershard runs the
 `llama` and `qwen2` families (Llama 3.x, Mistral, Qwen 2.5, and anything that
 reports those architectures in its GGUF) and nothing else. It is a focused engine
-checked for numerical parity against the reference — not a drop-in GGUF runner.
+checked for numerical parity against the reference, not a drop-in GGUF runner.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="Embershard: a chat with Qwen 2.5 7B, with projects and chats in the sidebar" width="100%">
+</picture>
 
 > Embershard grew out of [ds4](https://github.com/antirez/ds4), which set the
 > template for a small, honest, self-contained native project. ds4 was the
@@ -30,8 +41,8 @@ Orchestrated by me, written with ClaudeCode. App icon by DinosoftLabs.
 ## Why bother re-implementing the forward pass
 
 Wrapping libllama is the easy path, and it is the one most apps take. Embershard
-takes the harder one so the whole hot loop — graph construction, the KV-cache
-layout, the sampler, tokenization — lives in code we own and can reason about.
+takes the harder one so the whole hot loop (graph construction, the KV-cache
+layout, the sampler, tokenization) lives in code we own and can reason about.
 `llama.cpp` and `ggml` still made it possible: their kernels, the GGUF format and
 its tooling, the quant formats, and a great deal of hard-won engineering were the
 map we followed while building everything above the tensor ops. We link `ggml`
@@ -49,21 +60,23 @@ Beta, but the core is measured rather than asserted:
   across turns. When the context fills, a sliding window evicts the oldest tokens
   while keeping absolute RoPE positions intact (no re-roping), so long
   conversations keep going.
-- **Throughput at parity** with llama.cpp on the same model — both are
-  memory-bandwidth bound on identical ggml kernels, so there is nothing to win or
-  lose here.
+- **Throughput close to llama.cpp** on the same model, since both run the same
+  ggml kernels and decode is bound by memory bandwidth.
 - **One engine for everything.** Plain chat and the planner → executor agent
   pipeline both run on `es_gx`; llama.cpp is not in the inference path.
-- **Tokenizer parity.** Token IDs match llama.cpp across the test corpus, with
-  two backends: byte-level BPE (`gpt2`: `llama-bpe`, `qwen2`) and SentencePiece
-  (`llama`/SPM: Llama 2, Mistral v0.1/v0.2, TinyLlama).
+- **Tokenizer parity.** Two backends: byte-level BPE (`gpt2`: `llama-bpe`,
+  `qwen2`) and SentencePiece (`llama`/SPM: Llama 2, Mistral v0.1/v0.2,
+  TinyLlama). For BPE, token IDs match llama.cpp on the whole wikitext-2 test
+  split and on a multilingual corpus (`bench/tok_corpus.txt`: CJK, Arabic,
+  Devanagari, emoji, math, Unicode spaces), checked with Qwen 2.5 and Llama 3.2.
+  SentencePiece is checked on the built-in cases.
 - **Sharded GGUFs** (`-00001-of-N`) load by following the split metadata.
 
 ## Limits
 
 - Architectures stop at `llama` / `qwen2`. Gemma, Phi, and MoE models (gpt-oss,
   Mixtral, …) are unsupported and filtered out of the browser.
-- A model that exceeds the GPU working set is not streamed from SSD — loading it
+- A model that exceeds the GPU working set is not streamed from SSD; loading it
   fails cleanly, and the browser filters by available RAM up front. SSD streaming
   is future work.
 - No bespoke Metal kernels yet: prefill uses `ggml_flash_attn_ext`, decode a
@@ -114,7 +127,7 @@ test_engine  agent/orchestrator integration test
 
 ## Checking parity
 
-The engine is gated against llama.cpp on the same GGUF — this is how the numbers
+The engine is gated against llama.cpp on the same GGUF. This is how the numbers
 above are produced, not a claim taken on faith:
 
 ```sh
@@ -123,12 +136,13 @@ above are produced, not a claim taken on faith:
 # token sequences.
 ./build/test_gx /path/to/model.gguf "The capital of France is" 32
 
-# Tokenizer: es_tok vs llama_tokenize over a corpus.
-./build/tok_test /path/to/model.gguf
+# Tokenizer: es_tok vs llama_tokenize on the built-in cases, plus an optional
+# corpus compared line by line and as a whole.
+./build/tok_test /path/to/model.gguf bench/tok_corpus.txt
 ```
 
 Pass criteria: argmax agrees, cosine > 0.999, greedy sequences identical,
-tokenizer 12/12 cases byte-for-byte.
+tokenizer identical on the built-in cases and on every line of the corpus.
 
 Generation with no libllama in the link at all:
 
@@ -151,24 +165,44 @@ Inside: tabbed chats, projects (each with its own icon and system prompt) you ca
 organize chats into, per-chat skills, multi-select delete, and three chat modes
 when you start a new one:
 
-- **Standard** — one model, one conversation. Flip the **Agent** toggle for a
+- **Standard**: one model, one conversation. Flip the **Agent** toggle for a
   planner → executor pass on multi-step questions.
-- **Pomme** *(Beta)* — a macOS helper that operates on your files. See below.
-- **Arena** — ask up to four models the same thing and watch them answer side by
+- **Pomme** *(Beta)*: a macOS helper that operates on your files. See below.
+- **Arena**: ask up to four models the same thing and watch them answer side by
   side, concurrently (two at a time under 32 GB of unified memory, four with more).
 
-Plus a HuggingFace browser restricted to engine-compatible official GGUFs with the
-publisher shown, and an inference panel for context size, max tokens and the full
-sampler.
+Plus a model browser with suggested GGUFs that fit your Mac and search on
+Hugging Face (the screen says when it connects there), and an inference panel for
+context size, max tokens and the full sampler. Light and dark mode, with an accent
+color of your choice.
+
+<table>
+  <tr>
+    <td><img src="docs/images/welcome-light.png" alt="First launch: a two-step guide to download a model and start a chat"></td>
+    <td><img src="docs/images/new-chat-dark.png" alt="A new chat with suggestions, in dark mode"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-models-light.png" alt="Settings, Models: installed models and suggestions that fit this Mac"></td>
+    <td><img src="docs/images/settings-display-dark.png" alt="Settings, Display: theme and accent color, in dark mode"></td>
+  </tr>
+</table>
+
+The screenshots are rendered from the real views with made-up demo data, so they
+can be regenerated after any UI change (no Screen Recording permission needed):
+
+```sh
+cd app
+EMBERSHARD_SCREENSHOTS=../docs/images swift test --filter ScreenshotTests
+```
 
 First launch on another Mac (ad-hoc signed): right-click → Open → Open, or
 `xattr -dr com.apple.quarantine /path/to/Embershard.app`.
 
-## Pomme — the macOS helper
+## Pomme, the macOS helper
 
 Because this is a Mac-only app, Pomme lets the local model actually *do* things on
 your machine. You describe one task in plain language and the model's only job is
-to pick the right tool; everything else — the filesystem work, the summaries — is
+to pick the right tool; everything else (the filesystem work, the summaries) is
 plain Swift, so it stays predictable and doesn't hallucinate results. Anything that
 changes your files is shown as a **preview you accept, decline, or adjust** (à la
 Claude Code) before it runs, and deletes only ever go to the **Trash**.
@@ -177,8 +211,8 @@ The tools: find files by name, biggest files (in a folder or across the whole Ma
 where your space is going, recently-changed files, a heuristic threat scan, the
 heaviest running apps, tidy the Desktop or a folder by type, organize by date, find
 duplicates, clean old Downloads, move/rename, create a folder, and quit an app. Read-
-only tools run immediately; the rest ask first. It's deliberately one tool per turn —
-ask again for the next step — which keeps it stable on small local models.
+only tools run immediately; the rest ask first. It's deliberately one tool per turn
+(ask again for the next step), which keeps it stable on small local models.
 
 ## Picking models
 
@@ -186,3 +220,9 @@ The browser lists official, engine-compatible GGUFs filtered by your machine's
 RAM (the Qwen 2.5 family; SmolLM2 from HuggingFaceTB). Search also surfaces
 community repacks, flagged as such. Import a local `.gguf` and, if it isn't a
 `llama`/`qwen2` model, it's marked unsupported and kept out of the chat picker.
+
+## License
+
+Embershard is released under the [GNU Affero General Public License v3.0](LICENSE).
+llama.cpp and ggml, fetched into `vendor/` when building from source, are under
+their own MIT license.

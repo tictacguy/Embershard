@@ -13,7 +13,7 @@ final class UpdateChecker: ObservableObject {
     @Published var available: Update?
     @Published var downloading = false
 
-    private let repo = "tictacguy/embershard"
+    private let repo = "tictacguy/Embershard"
     private var current: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
     }
