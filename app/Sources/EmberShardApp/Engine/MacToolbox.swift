@@ -139,6 +139,9 @@ enum MacToolbox {
     static func expand(_ p: String) -> URL {
         URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
     }
+    /// "1 item", "3 items": counts in summaries read as sentences.
+    static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+
     static func fmtBytes(_ n: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
     }
@@ -227,7 +230,7 @@ enum MacToolbox {
             if hits.count >= limit { break }
         }
         let cap = hits.count >= limit ? " (first \(limit))" : ""
-        return MacToolResult(summary: "Found \(hits.count) item(s) matching “\(q)”\(cap).", files: hits)
+        return MacToolResult(summary: "Found \(count(hits.count, "item", "items")) matching “\(q)”\(cap).", files: hits)
     }
 
     // ── Largest files ──────────────────────────────────────────────────────────
@@ -375,7 +378,7 @@ enum MacToolbox {
         let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
         let sorted = hits.sorted { $0.1 > $1.1 }.prefix(top)
         let files = sorted.map { MacFileItem(path: $0.0, detail: df.string(from: $0.1)) }
-        return MacToolResult(summary: "\(files.count) file(s) changed under \(root.lastPathComponent) in the last \(days) days.", files: files)
+        return MacToolResult(summary: "\(count(files.count, "file", "files")) changed under \(root.lastPathComponent) in the last \(days) days.", files: files)
     }
 
     // ── Heuristic threat scan ────────────────────────────────────────────────
@@ -402,12 +405,12 @@ enum MacToolbox {
             try checkCancel()
             progress("Reviewing \(d.path)…")
             for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] where u.pathExtension == "plist" {
-                flags.append(MacFileItem(path: u.path, detail: "launch item — review what it runs"))
+                flags.append(MacFileItem(path: u.path, detail: "launch item, review what it runs"))
             }
         }
         let summary = flags.isEmpty
-            ? "No obvious red flags. (Heuristic scan — not a substitute for antivirus.)"
-            : "Flagged \(flags.count) item(s) worth a look. Heuristic only — review before acting."
+            ? "No obvious red flags. (A heuristic scan, not a substitute for antivirus.)"
+            : "Flagged \(count(flags.count, "item", "items")) worth a look. This is a heuristic: review before acting."
         return MacToolResult(summary: summary, files: flags)
     }
 
@@ -449,7 +452,7 @@ enum MacToolbox {
             }
         }
         if trash.isEmpty { return MacToolResult(summary: "No duplicate files under \(root.lastPathComponent).") }
-        return MacToolResult(summary: "Found \(groups) duplicate set(s); \(trash.count) extra copies (~\(fmtBytes(reclaim))) can be trashed.",
+        return MacToolResult(summary: "Found \(count(groups, "duplicate set", "duplicate sets")); \(trash.count) extra copies (~\(fmtBytes(reclaim))) can be trashed.",
                              files: files,
                              plan: MacActionPlan(kind: .trash, trashPaths: trash,
                                  confirmText: "Move \(trash.count) duplicate copies to the Trash (~\(fmtBytes(reclaim)) freed). One copy of each is kept."))
@@ -483,7 +486,7 @@ enum MacToolbox {
             }
         }
         if paths.isEmpty { return MacToolResult(summary: "Nothing in Downloads older than \(days) days.") }
-        return MacToolResult(summary: "\(paths.count) item(s) in Downloads are older than \(days) days (~\(fmtBytes(reclaim))).",
+        return MacToolResult(summary: "\(count(paths.count, "item", "items")) in Downloads \(paths.count == 1 ? "is" : "are") older than \(days) days (~\(fmtBytes(reclaim))).",
                              files: old,
                              plan: MacActionPlan(kind: .trash, trashPaths: paths,
                                  confirmText: "Move \(paths.count) old Downloads to the Trash (~\(fmtBytes(reclaim)) freed)."))
@@ -537,7 +540,7 @@ enum MacToolbox {
             do { try fm.moveItem(atPath: m.from, toPath: m.to); done += 1 } catch {}
             if i % 20 == 0 { progress("Moved \(done)/\(moves.count)…") }
         }
-        progress("Moved \(done) item(s).")
+        progress("Moved \(count(done, "item", "items")).")
         return done
     }
 
@@ -547,7 +550,7 @@ enum MacToolbox {
             do { try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil); done += 1 } catch {}
             if i % 20 == 0 { progress("Trashed \(done)/\(paths.count)…") }
         }
-        progress("Moved \(done) item(s) to the Trash.")
+        progress("Moved \(count(done, "item", "items")) to the Trash.")
         return done
     }
 
@@ -580,7 +583,7 @@ enum MacToolbox {
         }
         let topMem = agg.sorted { $0.value.rss > $1.value.rss }.prefix(top)
         let files = topMem.map { MacFileItem(path: $0.key, detail: "\(fmtBytes($0.value.rss)) RAM · \(String(format: "%.1f", $0.value.cpu))% CPU") }
-        let lines = files.map { "• \($0.path) — \($0.detail)" }.joined(separator: "\n")
+        let lines = files.map { "• \($0.path): \($0.detail)" }.joined(separator: "\n")
         return MacToolResult(summary: "Top \(files.count) apps by memory:\n\(lines)")
     }
 

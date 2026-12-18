@@ -3,8 +3,8 @@ import EmberShardBridge
 
 // Arena mode: ask one question to up to 4 models and see the answers side by
 // side. Each model has its own resident es_gx instance and they all generate
-// CONCURRENTLY (separate Metal backends + KV caches). Markdown is rendered.
-// Memory-bound: keep the picked models small enough to fit together.
+// concurrently (separate Metal backends and KV caches). Markdown is rendered.
+// Memory-bound: the picked models stay loaded together, so they must fit.
 struct CompareChatView: View {
     let chatId: UUID
 
@@ -34,76 +34,106 @@ struct CompareChatView: View {
         VStack(spacing: 0) {
             if turns.isEmpty {
                 Spacer()
-                VStack(spacing: 8) {
-                    Image(systemName: "rectangle.split.3x1.fill")
-                        .font(.system(size: 28, weight: .light)).foregroundStyle(.secondary)
-                    Text("Arena · \(modelPaths.count) models")
-                        .font(.title3.weight(.regular)).foregroundStyle(.secondary)
-                    Text(modelPaths.map(name).joined(separator: "  ·  "))
-                        .font(.caption).foregroundStyle(.tertiary)
+                VStack(spacing: Theme.Space.xl) {
+                    emptyTitle
+                    inputBar
+                    lineup
                 }
+                .frame(maxWidth: Theme.readingWidth)
+                .padding(.horizontal, Theme.Space.xl)
+                Spacer()
                 Spacer()
             } else {
                 ScrollView {
-                    VStack(spacing: 18) {
+                    LazyVStack(spacing: Theme.Space.xl) {
                         ForEach(turns) { turn in turnView(turn) }
                     }
-                    .padding(.vertical, 14).padding(.horizontal, 12)
+                    .padding(.horizontal, Theme.Space.xl)
+                    .padding(.vertical, Theme.Space.l)
                 }
+                inputBar
+                    .frame(maxWidth: Theme.readingWidth + 2 * Theme.Space.xl)
+                    .frame(maxWidth: .infinity)
             }
-            inputBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(Theme.canvas)
         .onAppear { if turns.isEmpty { turns = chat?.compareTurns ?? [] } }
         .onDisappear { task?.cancel(); runner.cancelAll(); runner.freeAll() }
     }
 
-    private func turnView(_ turn: CompareTurn) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Spacer(minLength: 60)
-                Text(turn.prompt)
-                    .font(.body).padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(appState.accentColor, in: RoundedRectangle(cornerRadius: 16))
-                    .foregroundStyle(.white)
-            }
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(turn.answers) { ans in columnView(ans) }
-            }
+    // MARK: Empty state
+
+    private var emptyTitle: some View {
+        VStack(spacing: Theme.Space.s) {
+            Image(systemName: "rectangle.split.3x1")
+                .font(.system(size: 30, weight: .regular))
+                .foregroundStyle(appState.accentColor)
+                .accessibilityHidden(true)
+            Text("Arena")
+                .font(.title2.weight(.semibold))
+            Text("Ask once and compare how \(modelPaths.count) models answer. They run on this Mac, side by side.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
     }
 
-    private func columnView(_ ans: CompareAnswer) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                ProviderIconView(modelName: ans.modelName, size: 14)
-                Text(ans.modelName).font(.caption.weight(.semibold)).lineLimit(1)
-                Spacer()
-            }
-            if ans.text.isEmpty && !ans.done {
-                HStack(spacing: 8) {
-                    EngineDots()
-                    if loadingModels {
-                        Text(warmupPhrase).font(.caption).foregroundStyle(.secondary)
+    /// The models taking part, and what that means for memory.
+    private var lineup: some View {
+        VStack(spacing: Theme.Space.m) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: Theme.Space.s)],
+                      spacing: Theme.Space.s) {
+                ForEach(modelPaths, id: \.self) { path in
+                    HStack(spacing: Theme.Space.s) {
+                        ProviderIconView(modelName: name(path), size: 18)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                            Text(name(path)).font(.callout.weight(.medium)).lineLimit(1)
+                            if let m = modelStore.models.first(where: { $0.path == path }) {
+                                Text(m.sizeString).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s + 2)
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+                    .accessibilityElement(children: .combine)
                 }
-                .padding(.vertical, 2)
-            } else {
-                MarkdownText(ans.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if ans.done && showTokenInfo && ans.tokenCount > 0 {
-                ContextUsageBadge(tokenCount: ans.tokenCount, contextFraction: ans.contextFraction)
-                    .padding(.top, 2)
+            Label("All \(modelPaths.count) models stay loaded at the same time, so together they need to fit in memory.",
+                  systemImage: "memorychip")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, Theme.Space.l)
+    }
+
+    // MARK: Turns
+
+    private func turnView(_ turn: CompareTurn) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack {
+                Spacer(minLength: 96)
+                Text(turn.prompt)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.vertical, Theme.Space.s + 2)
+                    .background(appState.accentColor,
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+                    .foregroundStyle(appState.accentColor.readableForeground)
+                    .accessibilityLabel("You: \(turn.prompt)")
+            }
+            HStack(alignment: .top, spacing: Theme.Space.m) {
+                ForEach(turn.answers) { ans in
+                    AnswerColumn(answer: ans,
+                                 waitingText: loadingModels ? warmupPhrase : "Writing…",
+                                 showTokenInfo: showTokenInfo)
+                }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(NSColor.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
     }
 
     private var inputBar: some View {
@@ -130,7 +160,8 @@ struct CompareChatView: View {
                 guard var c = chat else { return }
                 c.agentMode.toggle()
                 chatStore.updateChat(c)
-            }
+            },
+            placeholder: "Ask all \(modelPaths.count) models"
         )
     }
 
@@ -183,7 +214,10 @@ struct CompareChatView: View {
             let ok = await runner.ensureLoaded(paths: paths, nCtx: ctxSize, kvQuant: kvQuant)
             await MainActor.run { loadingModels = false }
             for (col, path) in paths.enumerated() where !ok.contains(path) {
-                await MainActor.run { setAnswer(turnIdx, col, append: "_(failed to load model)_", done: true) }
+                await MainActor.run {
+                    setAnswer(turnIdx, col, append: "", done: true,
+                              error: "This model could not be loaded. It may be damaged, or the models may not fit in memory together.")
+                }
             }
             if Task.isCancelled { await MainActor.run { busy = false }; return }
 
@@ -217,9 +251,10 @@ struct CompareChatView: View {
     }
 
     private func setAnswer(_ turn: Int, _ col: Int, append: String, done: Bool,
-                           tokens: Int = 0, fraction: Double = 0) {
+                           tokens: Int = 0, fraction: Double = 0, error: String? = nil) {
         guard turn < turns.count, col < turns[turn].answers.count else { return }
         turns[turn].answers[col].text += append
+        if let error { turns[turn].answers[col].error = error }
         if done {
             turns[turn].answers[col].done = true
             if tokens > 0 { turns[turn].answers[col].tokenCount = tokens }
@@ -241,6 +276,66 @@ struct CompareAnswer: Identifiable, Codable {
     var done: Bool
     var tokenCount: Int = 0
     var contextFraction: Double = 0
+    var error: String? = nil   // optional, so turns saved before it existed still decode
+}
+
+// One model's answer in a turn: a card with the model's name, the answer and
+// its state (waiting, written, failed).
+private struct AnswerColumn: View {
+    let answer: CompareAnswer
+    let waitingText: String
+    let showTokenInfo: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.s) {
+                ProviderIconView(modelName: answer.modelName, size: 16)
+                    .accessibilityHidden(true)
+                Text(answer.modelName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: Theme.Space.s)
+                if answer.done && !answer.text.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(answer.text, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc").font(.callout).foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy")
+                    .accessibilityLabel("Copy the answer from \(answer.modelName)")
+                }
+            }
+            Divider().opacity(0.6)
+
+            if let error = answer.error, !error.isEmpty {
+                ErrorCallout(text: error, onRetry: nil)
+            } else if answer.text.isEmpty && !answer.done {
+                HStack(spacing: Theme.Space.s) {
+                    TypingIndicator()
+                    Text(waitingText).font(.callout).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, Theme.Space.xs)
+                .accessibilityElement(children: .combine)
+            } else if answer.text.isEmpty {
+                Text("No answer.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                MarkdownText(answer.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if answer.done && showTokenInfo && answer.tokenCount > 0 {
+                ContextUsageBadge(tokenCount: answer.tokenCount, contextFraction: answer.contextFraction)
+            }
+        }
+        .padding(Theme.Space.m)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .card(radius: Theme.Radius.l)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Answer from \(answer.modelName)")
+    }
 }
 
 // Holds one resident es_gx model per path. Models are loaded sequentially

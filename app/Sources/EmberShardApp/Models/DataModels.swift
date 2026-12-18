@@ -657,7 +657,8 @@ final class ChatStore: ObservableObject {
             snapshot = snap
         case .partial(let snap, let skipped, let keptAt):
             snapshot = snap
-            storageNotice = "\(skipped) item(s) in your chat history could not be read and were left out. "
+            storageNotice = (skipped == 1 ? "1 item in your chat history could not be read and was left out. "
+                                         : "\(skipped) items in your chat history could not be read and were left out. ")
                 + "The original file is kept at \(keptAt.path)."
         case .recovered(let snap, let from, let keptAt):
             snapshot = snap
