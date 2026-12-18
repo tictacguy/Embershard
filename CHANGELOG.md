@@ -50,3 +50,13 @@ described on the [releases page](https://github.com/tictacguy/Embershard/release
 0.1.10 shows a banner when 0.1.11 is available. Click Update, then drag the new
 version into Applications. The app is not notarized, so macOS may ask you to
 confirm it again in System Settings > Privacy & Security > Open Anyway.
+
+If macOS said that 0.1.10 "is damaged and can't be opened", that came from a
+packaging fault: the copy of the app inside the .dmg had a broken signature.
+The 0.1.11 .dmg keeps the signature intact, so the usual "Open Anyway" step
+should work.
+
+### Packaging
+
+- The .dmg keeps the app's signature intact, carries no paths from the build
+  machine, and the build now checks both before it finishes.

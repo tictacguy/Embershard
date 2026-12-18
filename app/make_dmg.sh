@@ -25,11 +25,18 @@ NCPU="$(sysctl -n hw.ncpu)"
 # ── 1. Build C engine ────────────────────────────────────────────────────────
 
 echo "▸ [1/6] Building C engine (Release)…"
+# Source paths end up in the binaries through __FILE__ (asserts, logs). Map them
+# to relative paths so no build-machine path (e.g. /Users/<name>/…) ships.
+LLAMA_REAL="$(cd "$REPO_ROOT/vendor/llama.cpp" && pwd -P)"
+PREFIX_MAP="-ffile-prefix-map=$REPO_ROOT/=./ -ffile-prefix-map=$LLAMA_REAL/=vendor/llama.cpp/"
 cmake -B "$BUILD_DIR" \
     -DGGML_METAL=ON \
     -DGGML_METAL_EMBED_LIBRARY=ON \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+    -DCMAKE_C_FLAGS="$PREFIX_MAP" \
+    -DCMAKE_CXX_FLAGS="$PREFIX_MAP" \
+    -DCMAKE_OBJC_FLAGS="$PREFIX_MAP" \
     -S "$REPO_ROOT" \
     -Wno-dev 2>/dev/null
 cmake --build "$BUILD_DIR" --target embershard_engine -j"$NCPU"
@@ -133,6 +140,39 @@ for dylib in "$APP/Contents/Frameworks/"*.dylib; do
     install_name_tool -add_rpath "@loader_path" "$dylib" 2>/dev/null || true
 done
 
+# Drop absolute rpaths pointing at the build folder or the Xcode toolchain:
+# the bundle only needs @executable_path/../Frameworks and @loader_path, and
+# the Swift runtime is loaded from /usr/lib/swift by absolute install name.
+strip_abs_rpaths() {
+    local f="$1" rp
+    otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | while IFS= read -r rp; do
+        case "$rp" in
+            /usr/lib/*|/System/*) ;;
+            /*) install_name_tool -delete_rpath "$rp" "$f" ;;
+        esac
+    done
+}
+strip_abs_rpaths "$BIN"
+for dylib in "$APP/Contents/Frameworks/"*.dylib; do
+    [ -L "$dylib" ] && continue
+    strip_abs_rpaths "$dylib"
+done
+echo "  ✓ Absolute rpaths removed"
+
+# No build-machine home paths in anything we ship.
+for f in "$BIN" "$APP/Contents/Frameworks/"*.dylib; do
+    [ -L "$f" ] && continue
+    # grep without -q reads all input: with pipefail, an early exit of grep
+    # could make strings fail with SIGPIPE and hide a match.
+    hits="$(strings -a "$f" | grep -c "/Users/" || true)"
+    if [ "$hits" != "0" ]; then
+        echo "ERROR: $(basename "$f") contains $hits /Users/ path(s), e.g.:" >&2
+        strings -a "$f" | grep "/Users/" | sed -n 1,3p >&2
+        exit 1
+    fi
+done
+echo "  ✓ No /Users/ paths in the binaries"
+
 # ── 5. Sign ──────────────────────────────────────────────────────────────────
 
 echo "▸ [5/6] Signing…"
@@ -165,7 +205,9 @@ MOUNT_POINT="$(hdiutil attach -noverify -noautoopen "$DMG_WORK" \
 echo "  Mounted at: $MOUNT_POINT"
 
 # Populate
-cp -r "$APP" "$MOUNT_POINT/"
+# ditto, not cp -r: cp -r turns the dylib symlinks into files and breaks the
+# signature seal ("a sealed resource is missing or invalid").
+ditto "$APP" "$MOUNT_POINT/$APP_NAME.app"
 ln -s /Applications "$MOUNT_POINT/Applications"
 
 # Wait for Finder to register the newly mounted volume
@@ -204,6 +246,16 @@ hdiutil convert "$DMG_WORK" \
     -o "$DMG_FINAL" 2>/dev/null
 
 rm -f "$DMG_WORK"
+
+# The app users get is the one inside the .dmg: check its signature there.
+CHECK_MOUNT="$(hdiutil attach -readonly -nobrowse -noautoopen -noverify "$DMG_FINAL" | sed -n 's|.*\(/Volumes/.*\)|\1|p')"
+if ! codesign --verify --deep --strict "$CHECK_MOUNT/$APP_NAME.app"; then
+    hdiutil detach "$CHECK_MOUNT" -quiet || true
+    echo "ERROR: the app inside $DMG_FINAL has an invalid signature." >&2
+    exit 1
+fi
+hdiutil detach "$CHECK_MOUNT" -quiet
+echo "  ✓ Signature valid inside the .dmg (codesign --strict)"
 
 SIZE="$(du -sh "$DMG_FINAL" | cut -f1)"
 echo ""
