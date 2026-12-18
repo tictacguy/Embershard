@@ -64,5 +64,11 @@ let package = Package(
                 .process("Resources/logo.svg"),
             ]
         ),
+
+        .testTarget(
+            name: "EmberShardAppTests",
+            dependencies: ["EmberShardApp"],
+            path: "Tests/EmberShardAppTests"
+        ),
     ]
 )

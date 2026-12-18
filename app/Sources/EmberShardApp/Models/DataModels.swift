@@ -92,11 +92,12 @@ struct Chat: Codable, Identifiable {
         modelPath     = (try? c.decode(String.self, forKey: .modelPath)) ?? ""
         projectId     = try? c.decode(UUID.self, forKey: .projectId)
         skillId       = try? c.decode(UUID.self, forKey: .skillId)
-        messages      = (try? c.decode([Message].self, forKey: .messages)) ?? []
+        // One unreadable message is skipped on its own; it must not empty the chat.
+        messages      = try c.decodeLossyArray(Message.self, forKey: .messages)
         kind          = (try? c.decode(ChatKind.self, forKey: .kind)) ?? .standard
         agentMode     = (try? c.decode(Bool.self, forKey: .agentMode)) ?? false
         compareModels = (try? c.decode([String].self, forKey: .compareModels)) ?? []
-        compareTurns  = (try? c.decode([CompareTurn].self, forKey: .compareTurns)) ?? []
+        compareTurns  = try c.decodeLossyArray(CompareTurn.self, forKey: .compareTurns)
     }
 
     mutating func autoTitle() {
@@ -406,8 +407,16 @@ final class ChatStore: ObservableObject {
 
     @Published private(set) var projects: [Project] = []
     @Published private(set) var chats: [Chat] = []
+    /// Set when loading had to skip or recover something; shown to the user once.
+    @Published var storageNotice: String?
 
-    private init() { load() }
+    private let archive: ChatArchive
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        archive = ChatArchive(directory: base.appendingPathComponent("Embershard", isDirectory: true))
+        load()
+    }
 
     // MARK: Lookups
 
@@ -474,6 +483,7 @@ final class ChatStore: ObservableObject {
     func updateChat(_ chat: Chat) {
         if let idx = chats.firstIndex(where: { $0.id == chat.id }) {
             chats[idx] = chat
+            save()
         }
     }
 
@@ -512,6 +522,7 @@ final class ChatStore: ObservableObject {
     func addMessage(_ msg: Message, toChatId chatId: UUID) {
         guard let idx = chats.firstIndex(where: { $0.id == chatId }) else { return }
         chats[idx].messages.append(msg)
+        save()   // the user's message is on disk before generation starts
     }
 
     func appendToMessage(id msgId: UUID, inChatId chatId: UUID, piece: String) {
@@ -611,27 +622,39 @@ final class ChatStore: ObservableObject {
 
     // MARK: Persistence
 
+    /// Queues an atomic write of everything (see ChatArchive).
     func save() {
-        struct Snapshot: Codable {
-            var projects: [Project]
-            var chats: [Chat]
-        }
-        if projects.isEmpty && chats.isEmpty {
-            if FileManager.default.fileExists(atPath: storeURL.path) { return }
-        }
-        guard let data = try? JSONEncoder().encode(Snapshot(projects: projects, chats: chats)) else { return }
-        try? data.write(to: storeURL, options: .atomic)
+        archive.save(ChatArchive.Snapshot(projects: projects, chats: chats))
+    }
+
+    /// Saves and waits for the write to finish. Call before quitting.
+    func saveNow() {
+        save()
+        archive.flush()
     }
 
     private func load() {
-        struct Snapshot: Codable {
-            var projects: [Project]
-            var chats: [Chat]
+        let snapshot: ChatArchive.Snapshot
+        switch archive.load() {
+        case .fresh:
+            return
+        case .loaded(let snap):
+            snapshot = snap
+        case .partial(let snap, let skipped, let keptAt):
+            snapshot = snap
+            storageNotice = "\(skipped) item(s) in your chat history could not be read and were left out. "
+                + "The original file is kept at \(keptAt.path)."
+        case .recovered(let snap, let from, let keptAt):
+            snapshot = snap
+            storageNotice = "Your chat history could not be read, so it was restored from the backup "
+                + "\(from.lastPathComponent). The unreadable file is kept at \(keptAt.path)."
+        case .unreadable(let keptAt):
+            storageNotice = "Your chat history could not be read and no readable backup was found. "
+                + "Nothing was deleted: the file is kept at \(keptAt.path)."
+            return
         }
-        guard let data = try? Data(contentsOf: storeURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
-        projects = snap.projects
-        chats = snap.chats.map { chat in
+        projects = snapshot.projects
+        chats = snapshot.chats.map { chat in
             var c = chat
             for i in c.messages.indices {
                 c.messages[i].isStreaming = false
@@ -639,13 +662,6 @@ final class ChatStore: ObservableObject {
             }
             return c
         }
-    }
-
-    private var storeURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir  = base.appendingPathComponent("Embershard", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("chats.json")
     }
 }
 

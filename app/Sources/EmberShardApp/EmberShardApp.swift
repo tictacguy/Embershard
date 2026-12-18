@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // buffers, so it must be freed too. Cancel first so any in-flight decode
         // returns immediately, then wait (briefly) for each unload to complete.
         NativeEngine.shared.requestCancel()
+        ChatStore.shared.saveNow()   // keep a reply that was still streaming
 
         let g1 = DispatchSemaphore(value: 0)
         Task { @NativeEngineActor in NativeEngine.shared.unload(); g1.signal() }
