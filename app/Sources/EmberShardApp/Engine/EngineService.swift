@@ -34,11 +34,11 @@ enum EngineError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .modelLoadFailed:   return "Failed to load model"
-        case .contextInitFailed: return "Failed to initialize context"
-        case .generationFailed:  return "Generation failed — context may be full. Start a new chat."
-        case .contextFull:       return "Context full — start a new chat to continue."
-        case .notLoaded:         return "Engine not loaded"
+        case .modelLoadFailed:   return "The model could not be loaded. The file may be damaged, or there may not be enough free memory."
+        case .contextInitFailed: return "The model could not set up its memory for this chat. Try a smaller context size in Settings."
+        case .generationFailed:  return "The reply stopped. The conversation may be too long for the context window: start a new chat."
+        case .contextFull:       return "This chat has filled the context window. Start a new chat to continue."
+        case .notLoaded:         return "No model is loaded. Choose one in the box below."
         }
     }
 }

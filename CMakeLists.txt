@@ -29,7 +29,6 @@ set(ES_ENGINE_SOURCES
     src/es_memory.c
     src/es_api.c
     src/es_gx.c
-    src/es_sample.c
     src/es_tok.c
 )
 
@@ -102,6 +101,26 @@ endif()
 
 target_compile_options(test_gx PRIVATE -Wall -Wextra -O2)
 
+# --- GGUF loader robustness (no model, no GPU) ---
+enable_testing()
+add_executable(test_loader tests/test_loader.c ${ES_ENGINE_SOURCES})
+target_include_directories(test_loader PRIVATE include vendor/llama.cpp/include vendor/llama.cpp/ggml/include)
+target_link_libraries(test_loader PRIVATE llama ggml)
+if(APPLE)
+    target_link_libraries(test_loader PRIVATE "-framework Foundation" "-framework Metal" "-framework MetalKit")
+endif()
+target_compile_options(test_loader PRIVATE -Wall -Wextra -O2)
+add_test(NAME es_loader COMMAND test_loader)
+
+# Tokenizer parity against llama.cpp on its vocabulary-only GGUFs, with the
+# built-in cases plus bench/tok_corpus.txt line by line and as a whole.
+# Tests named es_* need no model and run in CI: ctest -R '^es_'
+set(ES_VOCAB_DIR ${CMAKE_SOURCE_DIR}/vendor/llama.cpp/models)
+foreach(vocab qwen2 llama-bpe)
+    add_test(NAME es_tokenizer_${vocab}
+             COMMAND tok_test ${ES_VOCAB_DIR}/ggml-vocab-${vocab}.gguf ${CMAKE_SOURCE_DIR}/bench/tok_corpus.txt)
+endforeach()
+
 # --- Tokenizer validation gate ---
 add_executable(tok_test src/tok_test.c ${ES_ENGINE_SOURCES})
 target_include_directories(tok_test PRIVATE include vendor/llama.cpp/include vendor/llama.cpp/ggml/include)
@@ -112,7 +131,7 @@ endif()
 target_compile_options(tok_test PRIVATE -Wall -Wextra -O2)
 
 # --- Standalone native generation (links ggml only, NO libllama) ---
-add_executable(gen_gx src/gen_gx.c src/es_gx.c src/es_sample.c src/es_tok.c)
+add_executable(gen_gx src/gen_gx.c src/es_gx.c src/es_tok.c)
 target_include_directories(gen_gx PRIVATE include vendor/llama.cpp/ggml/include)
 target_link_libraries(gen_gx PRIVATE ggml)
 if(APPLE)
@@ -129,19 +148,3 @@ if(APPLE)
                           "-framework IOKit" "-framework CoreFoundation")
 endif()
 target_compile_options(bench_gx PRIVATE -Wall -Wextra -O2)
-
-# --- Tests that need no model (run in CI): ctest -R '^es_' ---
-enable_testing()
-
-add_executable(test_sampler tests/test_sampler.c src/es_sample.c)
-target_include_directories(test_sampler PRIVATE include)
-target_compile_options(test_sampler PRIVATE -Wall -Wextra -O2)
-add_test(NAME es_sampler COMMAND test_sampler)
-
-# Tokenizer parity against llama.cpp on its vocabulary-only GGUFs, with the
-# built-in cases plus bench/tok_corpus.txt line by line and as a whole.
-set(ES_VOCAB_DIR ${CMAKE_SOURCE_DIR}/vendor/llama.cpp/models)
-foreach(vocab qwen2 llama-bpe)
-    add_test(NAME es_tokenizer_${vocab}
-             COMMAND tok_test ${ES_VOCAB_DIR}/ggml-vocab-${vocab}.gguf ${CMAKE_SOURCE_DIR}/bench/tok_corpus.txt)
-endforeach()

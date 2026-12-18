@@ -37,3 +37,7 @@ jobs:
       - name: Build the app
         working-directory: app
         run: swift build -c release
+
+      - name: App tests (no models, no network; screenshots skipped)
+        working-directory: app
+        run: swift test

@@ -21,6 +21,7 @@ struct ChatInputView: View {
     var onToggle: (() -> Void)? = nil
     var onShowTools: (() -> Void)? = nil   // macOS Helper: list available tools
     var onAttach: (() -> Void)? = nil      // macOS Helper: link a file/folder
+    var placeholder: String? = nil         // replaces "Message <model>" when set
 
     @EnvironmentObject var appState: AppState
     @State private var focused: Bool = false
@@ -50,19 +51,21 @@ struct ChatInputView: View {
                 // Text area (Enter = send, Shift+Enter = newline)
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Message...")
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 14)
-                            .padding(.top, 12)
+                        Text(placeholder ?? "Message \(showModelPicker ? activeModelName : "Embershard")")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, Theme.Space.l)
+                            .padding(.top, Theme.Space.m + 1)
                             .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                     ChatTextEditor(text: $text, height: $editorHeight, isFocused: $focused,
                                    onSubmit: { if canSend { onSend() } },
                                    minHeight: 38, maxHeight: 170)
                         .frame(height: editorHeight)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
+                        .padding(.horizontal, Theme.Space.l)
+                        .padding(.top, Theme.Space.s + 1)
+                        .padding(.bottom, Theme.Space.xs)
                 }
 
                 // Bottom toolbar
@@ -80,15 +83,18 @@ struct ChatInputView: View {
                                     .font(.subheadline)
                                     .lineLimit(1)
                                 Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.tertiary)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
-                            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7))
+                            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.s + 1))
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Model: \(activeModelName)")
+                        .help("Model for this chat")
                     }
 
                     // Skill selector
@@ -105,21 +111,25 @@ struct ChatInputView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: activeSkillIcon)
                                     .font(.caption)
-                                    .foregroundStyle(activeSkillId != nil ? .orange : .secondary)
+                                    .foregroundStyle(activeSkillId != nil ? appState.accentColor : .secondary)
                                 Text(activeSkillName)
                                     .font(.subheadline)
                                     .lineLimit(1)
-                                    .foregroundStyle(activeSkillId != nil ? .orange : .primary)
+                                    .foregroundStyle(.primary)
                                 Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.tertiary)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
-                            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7))
+                            .background(activeSkillId != nil ? appState.accentColor.opacity(0.12) : Theme.fill,
+                                        in: RoundedRectangle(cornerRadius: Theme.Radius.s + 1))
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Skill: \(activeSkillName)")
+                        .help("A skill adds instructions for a kind of task")
                     }
 
                     // Static chat-kind chip (agentic chats)
@@ -141,11 +151,14 @@ struct ChatInputView: View {
                                 Text(toggleLabel).font(.subheadline)
                             }
                             .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(toggleActive ? appState.accentColor.opacity(0.15) : Color.primary.opacity(0.03),
-                                        in: RoundedRectangle(cornerRadius: 7))
+                            .background(toggleActive ? appState.accentColor.opacity(0.15) : Theme.fill,
+                                        in: RoundedRectangle(cornerRadius: Theme.Radius.s + 1))
                             .foregroundStyle(toggleActive ? appState.accentColor : .secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(toggleLabel)
+                        .accessibilityValue(toggleActive ? "On" : "Off")
+                        .accessibilityAddTraits(.isToggle)
                     }
 
                     // Attach a file/folder (macOS Helper)
@@ -184,38 +197,39 @@ struct ChatInputView: View {
                         if isGenerating { onCancel() } else { onSend() }
                     } label: {
                         Image(systemName: isGenerating ? "stop.fill" : "arrow.up")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 28, height: 28)
-                            .foregroundStyle(canSend ? Color.white : Color.secondary)
+                            .font(.callout.weight(.bold))
+                            .frame(width: 30, height: 30)
+                            .foregroundStyle(canSend ? appState.accentColor.readableForeground : Color.secondary)
                             .background(
-                                canSend ? appState.accentColor : Color.secondary.opacity(0.1),
+                                canSend ? appState.accentColor : Theme.fill,
                                 in: Circle()
                             )
                     }
                     .buttonStyle(.plain)
                     .disabled(!canSend)
+                    .accessibilityLabel(isGenerating ? "Stop" : "Send")
+                    .help(isGenerating ? "Stop the reply" : "Send (Return)")
                     .keyboardShortcut(.return, modifiers: [.command])
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
             }
-            .background(Color(NSColor.controlBackgroundColor),
-                         in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(focused ? appState.accentColor.opacity(0.4) : Color(NSColor.separatorColor).opacity(0.5),
-                            lineWidth: focused ? 2 : 1)
+                RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+                    .strokeBorder(focused ? appState.accentColor.opacity(0.5) : Theme.hairline,
+                                  lineWidth: focused ? 2 : 1)
             )
-            .shadow(color: .black.opacity(0.03), radius: 3, y: 1)
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
 
-            Text("AI can make mistakes. Verify important information.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .padding(.top, 4)
+            Text("Answers are generated on this Mac and can be wrong.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, Theme.Space.s - 2)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.horizontal, Theme.Space.xl)
+        .padding(.top, Theme.Space.s)
+        .padding(.bottom, Theme.Space.m)
     }
 
     private var canSend: Bool {
@@ -251,6 +265,8 @@ struct ChatTextEditor: NSViewRepresentable {
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.textContainer?.widthTracksTextView = true
+        tv.setAccessibilityLabel("Message")
+        tv.setAccessibilityHelp("Return sends, Shift-Return adds a new line")
         context.coordinator.textView = tv
         DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
         return scroll

@@ -27,6 +27,11 @@ That independence is deliberate, and so is the narrow scope: Embershard runs the
 reports those architectures in its GGUF) and nothing else. It is a focused engine
 checked for numerical parity against the reference, not a drop-in GGUF runner.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="Embershard: a chat with Qwen 2.5 7B, with projects and chats in the sidebar" width="100%">
+</picture>
+
 > Embershard grew out of [ds4](https://github.com/antirez/ds4), which set the
 > template for a small, honest, self-contained native project. ds4 was the
 > inspiration; the engine, app, and writing here are their own thing.
@@ -119,12 +124,11 @@ test_gx      native-engine parity gate vs llama.cpp (logits + greedy)
 tok_test     tokenizer parity gate vs llama.cpp
 gen_gx       standalone multi-turn generation, links ggml only (no libllama)
 test_engine  agent/orchestrator integration test
-test_sampler sampler candidate selection (no model needed)
 ```
 
-Tests that need no model (sampler, and tokenizer parity on llama.cpp's
-vocabulary-only GGUFs) run with `ctest --test-dir build -R '^es_'`, and in CI
-on every pull request.
+Tests that need no model (the GGUF loader, and tokenizer parity on llama.cpp's
+vocabulary-only GGUFs) run with `ctest --test-dir build -R '^es_'`. CI runs them
+on every pull request, together with the app build and `swift test`.
 
 ## Checking parity
 
@@ -172,9 +176,34 @@ when you start a new one:
 - **Arena**: ask up to four models the same thing and watch them answer side by
   side, concurrently (two at a time under 32 GB of unified memory, four with more).
 
-Plus a HuggingFace browser restricted to engine-compatible official GGUFs with the
-publisher shown, and an inference panel for context size, max tokens and the full
-sampler.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arena-dark.png">
+  <img src="docs/images/arena-light.png" alt="Arena: three local models answer the same question side by side" width="100%">
+</picture>
+
+Plus a model browser with suggested GGUFs that fit your Mac and search on
+Hugging Face (the screen says when it connects there), and an inference panel for
+context size, max tokens and the full sampler. Light and dark mode, with an accent
+color of your choice.
+
+<table>
+  <tr>
+    <td><img src="docs/images/welcome-light.png" alt="First launch: a two-step guide to download a model and start a chat"></td>
+    <td><img src="docs/images/new-chat-dark.png" alt="A new chat with suggestions, in dark mode"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-models-light.png" alt="Settings, Models: installed models and suggestions that fit this Mac"></td>
+    <td><img src="docs/images/settings-display-dark.png" alt="Settings, Display: theme and accent color, in dark mode"></td>
+  </tr>
+</table>
+
+The screenshots are rendered from the real views with made-up demo data, so they
+can be regenerated after any UI change (no Screen Recording permission needed):
+
+```sh
+cd app
+EMBERSHARD_SCREENSHOTS=../docs/images swift test --filter ScreenshotTests
+```
 
 First launch on another Mac (ad-hoc signed): right-click → Open → Open, or
 `xattr -dr com.apple.quarantine /path/to/Embershard.app`.
@@ -185,8 +214,13 @@ Because this is a Mac-only app, Pomme lets the local model actually *do* things 
 your machine. You describe one task in plain language and the model's only job is
 to pick the right tool; everything else (the filesystem work, the summaries) is
 plain Swift, so it stays predictable and doesn't hallucinate results. Anything that
-changes your files is shown as a **preview you accept, decline, or adjust** (à la
+changes your files is shown as a **preview you accept or decline** (à la
 Claude Code) before it runs, and deletes only ever go to the **Trash**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/pomme-review-dark.png">
+  <img src="docs/images/pomme-review-light.png" alt="Pomme asks before moving four old downloads to the Trash, listing each file" width="560">
+</picture>
 
 The tools: find files by name, biggest files (in a folder or across the whole Mac),
 where your space is going, recently-changed files, a heuristic threat scan, the

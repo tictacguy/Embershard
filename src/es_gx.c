@@ -3,7 +3,6 @@
 // our own incremental transformer decode graph for llama / qwen2 / gemma(2).
 
 #include "es_gx.h"
-#include "es_sample.h"
 #include "es_tok.h"
 
 #include "ggml.h"
@@ -21,6 +20,12 @@
 
 #define GX_MAX_LAYERS 256
 #define GX_MAX_SHARDS 64
+// Upper bounds for hyperparameters read from the GGUF file. They are far above
+// any supported model and keep every derived size well inside int and size_t.
+#define GX_MAX_EMBD     (1 << 16)
+#define GX_MAX_HEADS    1024
+#define GX_MAX_HEAD_DIM 1024
+#define GX_MAX_CTX      (1 << 20)
 #define GX_PAD(x, n)  (((x) + (n) - 1) & ~((n) - 1))
 
 typedef struct {
@@ -78,11 +83,29 @@ struct es_gx_model {
 static int64_t gx_find(const struct gguf_context *g, const char *fmt, const char *arch) {
     char key[160]; snprintf(key, sizeof(key), fmt, arch); return gguf_find_key(g, key);
 }
-static uint32_t gx_u32(const struct gguf_context *g, const char *fmt, const char *arch, uint32_t def) {
-    int64_t id = gx_find(g, fmt, arch); return id < 0 ? def : gguf_get_val_u32(g, id);
+// The gguf getters abort on a type mismatch, so check the type first. A key of
+// the wrong type, or an integer that does not fit in int, makes *ok false.
+static int gx_int(const struct gguf_context *g, const char *fmt, const char *arch, int def, bool *ok) {
+    int64_t id = gx_find(g, fmt, arch);
+    if (id < 0) return def;
+    int64_t v;
+    switch (gguf_get_kv_type(g, id)) {
+        case GGUF_TYPE_UINT8:  v = gguf_get_val_u8(g, id);  break;
+        case GGUF_TYPE_UINT16: v = gguf_get_val_u16(g, id); break;
+        case GGUF_TYPE_UINT32: v = gguf_get_val_u32(g, id); break;
+        case GGUF_TYPE_INT32:  v = gguf_get_val_i32(g, id); break;
+        default: *ok = false; return def;
+    }
+    if (v < 0 || v > INT32_MAX) { *ok = false; return def; }
+    return (int)v;
 }
-static float gx_f32(const struct gguf_context *g, const char *fmt, const char *arch, float def) {
-    int64_t id = gx_find(g, fmt, arch); return id < 0 ? def : gguf_get_val_f32(g, id);
+static float gx_f32(const struct gguf_context *g, const char *fmt, const char *arch, float def, bool *ok) {
+    int64_t id = gx_find(g, fmt, arch);
+    if (id < 0) return def;
+    if (gguf_get_kv_type(g, id) != GGUF_TYPE_FLOAT32) { *ok = false; return def; }
+    float v = gguf_get_val_f32(g, id);
+    if (!isfinite(v)) { *ok = false; return def; }
+    return v;
 }
 static struct ggml_tensor *gx_w(es_gx_model *m, const char *fmt, ...) {
     char name[128]; va_list ap; va_start(ap, fmt); vsnprintf(name, sizeof(name), fmt, ap); va_end(ap);
@@ -131,7 +154,9 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
     m->n_shards = 1;
 
     int64_t arch_id = gguf_find_key(m->gguf, "general.architecture");
-    if (arch_id < 0) { fprintf(stderr, "[es_gx] no general.architecture\n"); goto fail; }
+    if (arch_id < 0 || gguf_get_kv_type(m->gguf, arch_id) != GGUF_TYPE_STRING) {
+        fprintf(stderr, "[es_gx] no general.architecture\n"); goto fail;
+    }
     snprintf(m->arch_name, sizeof(m->arch_name), "%s", gguf_get_val_str(m->gguf, arch_id));
     m->arch = gx_detect_arch(m->arch_name);
     if (m->arch == ES_GX_ARCH_UNKNOWN) {
@@ -139,22 +164,32 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
     }
     const char *a = m->arch_name;
 
-    m->n_layer     = (int)gx_u32(m->gguf, "%s.block_count", a, 0);
-    m->n_embd      = (int)gx_u32(m->gguf, "%s.embedding_length", a, 0);
-    m->n_head      = (int)gx_u32(m->gguf, "%s.attention.head_count", a, 0);
-    m->n_head_kv   = (int)gx_u32(m->gguf, "%s.attention.head_count_kv", a, m->n_head);
-    m->n_ff        = (int)gx_u32(m->gguf, "%s.feed_forward_length", a, 0);
-    m->n_ctx_train = (int)gx_u32(m->gguf, "%s.context_length", a, 4096);
-    m->f_norm_eps  = gx_f32(m->gguf, "%s.attention.layer_norm_rms_epsilon", a, 1e-5f);
-    m->rope_freq_base  = gx_f32(m->gguf, "%s.rope.freq_base", a, 10000.0f);
+    bool ok = true;
+    m->n_layer     = gx_int(m->gguf, "%s.block_count", a, 0, &ok);
+    m->n_embd      = gx_int(m->gguf, "%s.embedding_length", a, 0, &ok);
+    m->n_head      = gx_int(m->gguf, "%s.attention.head_count", a, 0, &ok);
+    m->n_head_kv   = gx_int(m->gguf, "%s.attention.head_count_kv", a, m->n_head, &ok);
+    m->n_ff        = gx_int(m->gguf, "%s.feed_forward_length", a, 0, &ok);
+    m->n_ctx_train = gx_int(m->gguf, "%s.context_length", a, 4096, &ok);
+    m->f_norm_eps  = gx_f32(m->gguf, "%s.attention.layer_norm_rms_epsilon", a, 1e-5f, &ok);
+    m->rope_freq_base  = gx_f32(m->gguf, "%s.rope.freq_base", a, 10000.0f, &ok);
     m->rope_freq_scale = 1.0f;
-    if (m->n_layer <= 0 || m->n_embd <= 0 || m->n_head <= 0 || m->n_layer > GX_MAX_LAYERS) {
+    if (!ok || m->n_layer <= 0 || m->n_layer > GX_MAX_LAYERS ||
+        m->n_embd <= 0 || m->n_embd > GX_MAX_EMBD ||
+        m->n_head <= 0 || m->n_head > GX_MAX_HEADS ||
+        m->n_head_kv <= 0 || m->n_head_kv > m->n_head || m->n_head % m->n_head_kv != 0 ||
+        m->n_ctx_train <= 0) {
         fprintf(stderr, "[es_gx] bad hparams\n"); goto fail;
     }
 
-    int key_len = (int)gx_u32(m->gguf, "%s.attention.key_length", a, 0);
+    int key_len = gx_int(m->gguf, "%s.attention.key_length", a, 0, &ok);
     m->head_dim = key_len > 0 ? key_len : (m->n_embd / m->n_head);
-    m->n_rot    = (int)gx_u32(m->gguf, "%s.rope.dimension_count", a, m->head_dim);
+    m->n_rot    = gx_int(m->gguf, "%s.rope.dimension_count", a, m->head_dim, &ok);
+    if (!ok || m->head_dim <= 0 || m->head_dim > GX_MAX_HEAD_DIM ||
+        m->n_rot <= 0 || m->n_rot > m->head_dim || m->n_rot % 2 != 0) {
+        fprintf(stderr, "[es_gx] bad attention hparams\n"); goto fail;
+    }
+    // Both factors are bounded above, so the product fits in int.
     m->n_embd_k_gqa = m->head_dim * m->n_head_kv;
     m->n_embd_v_gqa = m->head_dim * m->n_head_kv;
     m->f_attn_scale = 1.0f / sqrtf((float)m->head_dim);
@@ -168,6 +203,7 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
     }
 
     m->n_ctx = n_ctx > 0 ? n_ctx : (m->n_ctx_train < 8192 ? m->n_ctx_train : 8192);
+    if (m->n_ctx > GX_MAX_CTX) { fprintf(stderr, "[es_gx] n_ctx %d is too large\n", m->n_ctx); goto fail; }
     m->use_flash = true;   // fused flash-attention (set false to use manual path)
     m->kv_type = kv_quant == 1 ? GGML_TYPE_Q8_0 : (kv_quant == 2 ? GGML_TYPE_Q4_0 : GGML_TYPE_F16);
     if (m->kv_type != GGML_TYPE_F16) m->use_flash = false;   // flash needs F16 KV
@@ -180,8 +216,8 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
     // Detect a sharded model (`-00001-of-N`). The first shard carries metadata;
     // each shard's gguf lists only its own tensors. ctx_w_arr[0] already holds
     // shard 0's tensors; open the rest into ctx_w_arr[1..].
-    int64_t split_k = gguf_find_key(m->gguf, "split.count");
-    int split_count = split_k >= 0 ? (int)gguf_get_val_u16(m->gguf, split_k) : 1;
+    int split_count = gx_int(m->gguf, "split.count", "", 1, &ok);
+    if (!ok) { fprintf(stderr, "[es_gx] bad split.count\n"); goto fail; }
     if (split_count < 1) split_count = 1;
     if (split_count > GX_MAX_SHARDS) { fprintf(stderr, "[es_gx] too many shards\n"); goto fail; }
 
@@ -231,6 +267,9 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
     m->output_w    = gx_w(m, "output.weight");
     m->output_b    = gx_w(m, "output.bias");
     if (!m->tok_embd || !m->output_norm) { fprintf(stderr, "[es_gx] missing core tensors\n"); goto fail; }
+    if (m->tok_embd->ne[0] != m->n_embd || m->tok_embd->ne[1] <= 0 || m->tok_embd->ne[1] > INT32_MAX) {
+        fprintf(stderr, "[es_gx] bad token_embd shape\n"); goto fail;
+    }
     m->n_vocab = (int)m->tok_embd->ne[1];
 
     for (int il = 0; il < m->n_layer; il++) {
@@ -258,7 +297,14 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
 
     // Resident KV cache (F16 / Q8_0 / Q4_0), its own backend buffer.
     {
-        size_t kv_meta = ggml_tensor_overhead() * (2 * m->n_layer + 4);
+        // Total KV bytes, checked so a bad n_ctx gives a clear error rather
+        // than a wrapped size. n_layer <= GX_MAX_LAYERS keeps kv_meta small.
+        size_t kv_bytes, row = ggml_row_size(m->kv_type, m->n_embd_k_gqa);
+        if (__builtin_mul_overflow(row, (size_t)m->n_ctx, &kv_bytes) ||
+            __builtin_mul_overflow(kv_bytes, 2 * (size_t)m->n_layer, &kv_bytes)) {
+            fprintf(stderr, "[es_gx] KV cache size overflows\n"); goto fail;
+        }
+        size_t kv_meta = ggml_tensor_overhead() * (2 * (size_t)m->n_layer + 4);
         struct ggml_init_params kp = { .mem_size = kv_meta, .mem_buffer = NULL, .no_alloc = true };
         m->ctx_kv = ggml_init(kp);
         if (!m->ctx_kv) goto fail;
@@ -267,7 +313,11 @@ es_gx_model *es_gx_load(const char *path, int n_ctx, int kv_quant) {
             m->layers[il].v_cache = ggml_new_tensor_2d(m->ctx_kv, m->kv_type, m->n_embd_v_gqa, m->n_ctx);
         }
         m->buf_kv = ggml_backend_alloc_ctx_tensors_from_buft(m->ctx_kv, m->buft);
-        if (!m->buf_kv) { fprintf(stderr, "[es_gx] kv buffer alloc failed\n"); goto fail; }
+        if (!m->buf_kv) {
+            fprintf(stderr, "[es_gx] could not allocate %zu MiB for the KV cache (n_ctx %d)\n",
+                    kv_bytes >> 20, m->n_ctx);
+            goto fail;
+        }
     }
 
     m->tok = es_tok_create(m->gguf);   // non-fatal if NULL (forward still works)
@@ -548,6 +598,11 @@ static double rng_next(void) {            // xorshift -> [0,1)
     return (double)(g_rng >> 11) / 9007199254740992.0;
 }
 
+typedef struct { int id; float p; } gx_cand;
+static int cmp_cand(const void *a, const void *b) {
+    float d = ((const gx_cand*)b)->p - ((const gx_cand*)a)->p;
+    return d > 0 ? 1 : (d < 0 ? -1 : 0);
+}
 
 static int gx_sample(es_gx_model *m, const float *logits) {
     const int n = m->n_vocab;
@@ -571,8 +626,9 @@ static int gx_sample(es_gx_model *m, const float *logits) {
 
     // candidates sorted desc; top-k prefilter
     int K = s.top_k > 0 && s.top_k < n ? s.top_k : (n < 512 ? n : 512);
-    es_cand *c = malloc(sizeof(es_cand) * K);
-    es_top_k_desc(w, n, c, K);
+    gx_cand *c = malloc(sizeof(gx_cand) * n);
+    for (int i = 0; i < n; i++) { c[i].id = i; c[i].p = w[i]; }
+    qsort(c, n, sizeof(gx_cand), cmp_cand);
 
     float maxl = c[0].p, sum = 0.0f;
     for (int i = 0; i < K; i++) { c[i].p = expf((c[i].p - maxl) / s.temp); sum += c[i].p; }

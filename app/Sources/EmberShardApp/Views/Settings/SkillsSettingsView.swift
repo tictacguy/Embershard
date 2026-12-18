@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SkillsSettingsView: View {
-    @StateObject private var store = SkillsStore.shared
+    @EnvironmentObject private var store: SkillsStore
     @State private var showNewSkill = false
     @State private var editingSkill: Skill?
 
