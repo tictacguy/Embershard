@@ -105,7 +105,7 @@ and `llama.cpp` under `vendor/` (for `ggml` and the Metal backend), at the
 commit this repository pins:
 
 ```sh
-./scripts/fetch-llama-cpp.sh
+git submodule update --init --depth 1 vendor/llama.cpp
 
 cmake -B build -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(sysctl -n hw.ncpu)
