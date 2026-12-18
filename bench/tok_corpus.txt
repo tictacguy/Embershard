@@ -1,0 +1,36 @@
+Plain English with a contraction: we'll see, it's fine, they'd agree.
+Italiano: perché è così difficile? Più caffè, per favore. Città, università.
+Deutsch: Größe, Straße, Übermäßig, Äpfel und Öl.
+Français : « déjà vu », l’œuvre, cœur, naïveté.
+Español: ¿Qué tal? ¡Muy bien! Año, niño, pingüino.
+Русский текст: Привет, мир! Ёлка 2024 года.
+Ελληνικά: Καλημέρα κόσμε, αβγ ΑΒΓ.
+עברית: שלום עולם
+العربية: مرحبا بالعالم ٠١٢٣٤٥٦٧٨٩ والأرقام
+हिन्दी: नमस्ते दुनिया १२३
+中文：你好，世界。今天是２０２６年１２月１７日。
+日本語：こんにちは、世界。カタカナとひらがな。
+한국어: 안녕하세요 세계
+Thai: สวัสดีชาวโลก
+Fractions and symbols: 4 ½ months, ¼ cup, ¾ inch, 2² + 3³ = 31, 10‰, x₁ + x₂.
+Roman numerals: Ⅻ Ⅳ ⅹ; circled ① ② ③; full width ＡＢＣ １２３.
+Punctuation: “quoted” ‘single’ — em dash – en dash … ellipsis • bullet § ¶ † ‡.
+Currency: €100, £50, ¥1000, ₹500, ₿0.01, $3.50.
+Math: ∀x ∈ ℝ, ∃y: x² ≤ y ∧ ¬(y < 0) ⇒ ∑ᵢ aᵢ ≈ ∫ f(x) dx.
+Emoji: 👍🏽 🇮🇹 👩‍💻 ❤️ 🎉🎉🎉
+Code: if (a != b && c >= 0) { return x->y[i]; } // ok
+Python: def f(x: int) -> str:\n\treturn f"{x:>4}"
+Whitespace runs:   three spaces,	tab,  two spaces at end  
+Mixed newlines and spaces below:
+ 
+  
+ = Heading = 
+ 
+Unicode spaces: a b c　d e f
+Zero width: a​b‌c‍d﻿e
+Combining marks: é (e + U+0301), ñ (n + U+0303), Å.
+Numbers: 1234567890 3.14159 -42 1e-9 0x1F 1,000,000 12:30
+URLs: https://example.org/path?q=a&b=c#frag mail@example.com
+Long word: Donaudampfschifffahrtsgesellschaftskapitän
+Apostrophes: don’t I’m it’s rock’n’roll O'Neil 'quoted'
+
