@@ -5,6 +5,7 @@
 #include "es_tok.h"
 #include "gguf.h"
 #include "ggml.h"
+#include "es_unicode_tables.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -208,17 +209,33 @@ bool es_tok_is_eog(const es_tok *t, int32_t id) {
     return false;
 }
 
-// ── codepoint classification (exact for ASCII; non-ASCII treated as letter) ──
+// ── codepoint classification: \s, \p{L}, \p{N} as in llama.cpp's tables ──
+
+static int in_ranges(const uint32_t (*r)[2], int n, uint32_t c) {
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (c < r[mid][0]) hi = mid - 1;
+        else if (c > r[mid][1]) lo = mid + 1;
+        else return 1;
+    }
+    return 0;
+}
+#define N_RANGES(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 static int is_white(uint32_t c) {
-    return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f'||c==0x85||c==0xA0||
-           c==0x1680||(c>=0x2000&&c<=0x200A)||c==0x2028||c==0x2029||c==0x202F||c==0x205F||c==0x3000;
+    if (c < 0x80) return c==' '||(c>='\t'&&c<='\r');
+    for (int i = 0; i < N_RANGES(ES_UNI_WHITESPACE); i++) if (ES_UNI_WHITESPACE[i] == c) return 1;
+    return 0;
 }
 static int is_nl(uint32_t c) { return c=='\n'||c=='\r'; }
-static int is_dig(uint32_t c) { return c>='0'&&c<='9'; }
-static int is_let(uint32_t c) {
-    if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) return 1;
-    return c>=0x80 && !is_white(c) && !is_dig(c);
+static int is_dig(uint32_t c) {   // \p{N}
+    if (c < 0x80) return c>='0'&&c<='9';
+    return in_ranges(ES_UNI_NUMBER, N_RANGES(ES_UNI_NUMBER), c);
+}
+static int is_let(uint32_t c) {   // \p{L}
+    if (c < 0x80) return (c>='A'&&c<='Z')||(c>='a'&&c<='z');
+    return in_ranges(ES_UNI_LETTER, N_RANGES(ES_UNI_LETTER), c);
 }
 static uint32_t lc(uint32_t c) { return (c>='A'&&c<='Z') ? c+32 : c; }
 
@@ -247,9 +264,13 @@ static int match_word(const uint32_t *cp, int n, int p, int ndig) {
         }
     }
     // E: \s* [\r\n]+
+    // \s* is greedy and backtracks only until [\r\n]+ can match, so the match
+    // ends right after the LAST newline of the whitespace run (" \n \n" is one
+    // pre-token, not two).
     {
-        int q=p; while (q<n && is_white(cp[q]) && !is_nl(cp[q])) q++;
-        if (q<n && is_nl(cp[q])) { while (q<n && is_nl(cp[q])) q++; return q-p; }
+        int q=p, end=-1;
+        while (q<n && is_white(cp[q])) { if (is_nl(cp[q])) end=q+1; q++; }
+        if (end > 0) return end-p;
     }
     // F/G: \s+(?!\S) | \s+
     if (is_white(cp[p])) {
