@@ -22,13 +22,14 @@ struct Message: Codable, Identifiable {
     var agentSteps: [AgentStep] = [] // intermediate planner/executor output (agent mode)
     var fileResults: [String] = []   // file paths surfaced by a macOS-helper tool (reveal in Finder)
     var reasoning: String = ""       // <think> chain-of-thought, shown collapsibly
+    var error: String = ""           // why the reply failed, shown under it with Try Again
 
     // Transient — not persisted, reset on load
     var isStreaming: Bool = false
     var agentStageName: String? = nil  // "Planning…" / "Executing…" / "Reviewing…" during agent mode
 
     enum CodingKeys: String, CodingKey {
-        case id, role, content, timestamp, modelName, tokenCount, contextFraction, agentSteps, fileResults, reasoning
+        case id, role, content, timestamp, modelName, tokenCount, contextFraction, agentSteps, fileResults, reasoning, error
     }
 
     init(role: String, content: String = "", modelName: String = "") {
@@ -49,6 +50,7 @@ struct Message: Codable, Identifiable {
         agentSteps     = (try? c.decode([AgentStep].self, forKey: .agentSteps)) ?? []
         fileResults    = (try? c.decode([String].self, forKey: .fileResults)) ?? []
         reasoning      = (try? c.decode(String.self, forKey: .reasoning)) ?? ""
+        error          = (try? c.decode(String.self, forKey: .error)) ?? ""
     }
 }
 
@@ -612,6 +614,13 @@ final class ChatStore: ObservableObject {
         guard let cidx = chats.firstIndex(where: { $0.id == chatId }),
               let midx = chats[cidx].messages.firstIndex(where: { $0.id == msgId }) else { return }
         chats[cidx].messages[midx].fileResults = paths
+    }
+
+    /// Records why a reply failed; finishMessage saves it.
+    func setMessageError(id msgId: UUID, inChatId chatId: UUID, error: String) {
+        guard let cidx = chats.firstIndex(where: { $0.id == chatId }),
+              let midx = chats[cidx].messages.firstIndex(where: { $0.id == msgId }) else { return }
+        chats[cidx].messages[midx].error = error
     }
 
     func finishMessage(id msgId: UUID, inChatId chatId: UUID,

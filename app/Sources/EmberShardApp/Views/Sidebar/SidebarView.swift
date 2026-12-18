@@ -9,8 +9,6 @@ struct SidebarView: View {
     @EnvironmentObject var avatars: HFAvatarStore
 
     @State private var searchText = ""
-    @State private var showNewProject = false
-    @State private var showSettings = false
     @State private var renamingProject: Project? = nil
     @State private var renameText = ""
     @State private var editSystemPrompt = ""
@@ -25,17 +23,20 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             // Search field (a plain field — `.searchable(.sidebar)` renders too
             // narrow on macOS before 26).
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
-                TextField("Search", text: $searchText).textFieldStyle(.plain)
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search chats", text: $searchText).textFieldStyle(.plain)
+                    .accessibilityLabel("Search chats")
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+            .padding(.horizontal, Theme.Space.s + 2).padding(.vertical, Theme.Space.s - 1)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+            .padding(.horizontal, Theme.Space.m).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xs)
 
             // Chat list
             List(selection: Binding(
@@ -89,19 +90,14 @@ struct SidebarView: View {
             .overlay {
                 if chatStore.chats.isEmpty && chatStore.projects.isEmpty {
                     if noModel {
-                        ContentUnavailableView {
-                            Label("No model yet", systemImage: "arrow.down.circle")
-                        } description: {
-                            Text("Download a model to start chatting.")
-                        } actions: {
-                            Button("Open Settings") { showSettings = true }
-                                .buttonStyle(.borderedProminent)
-                        }
+                        // The welcome screen carries the call to action; stay quiet here.
+                        ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
+                                               description: Text("Download a model to start."))
                     } else {
                         ContentUnavailableView {
                             Label("No chats yet", systemImage: "bubble.left.and.bubble.right")
                         } description: {
-                            Text("Create a new chat to get started.")
+                            Text("Your conversations stay on this Mac.")
                         } actions: {
                             Button("New Chat") { appState.selectedProjectId = nil; appState.requestNewChat() }
                                 .buttonStyle(.borderedProminent)
@@ -128,23 +124,24 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
             } else {
-                VStack(spacing: 2) {
-                    SidebarButton(title: "New Chat", icon: "square.and.pencil") {
+                VStack(spacing: Theme.Space.xxs) {
+                    NewChatButton {
                         appState.selectedProjectId = nil
                         appState.requestNewChat()
                     }
                     .disabled(modelStore.activeModelPath.isEmpty)
+                    .padding(.bottom, Theme.Space.xs)
 
                     SidebarButton(title: "New Project", icon: "folder.badge.plus") {
-                        showNewProject = true
+                        appState.newProjectRequested = true
                     }
-
                     SidebarButton(title: "Settings", icon: "gearshape") {
-                        showSettings = true
+                        appState.settingsRequest = .display
                     }
+                    ActiveModelRow()
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .padding(.horizontal, Theme.Space.m)
+                .padding(.vertical, Theme.Space.m)
             }
         }
         .confirmationDialog("Delete \(picked.count) item(s)?",
@@ -154,15 +151,15 @@ struct SidebarView: View {
         } message: {
             Text("This permanently removes the selected chats and projects. This can't be undone.")
         }
-        .sheet(isPresented: $showNewProject) {
-            NewProjectSheet(isPresented: $showNewProject) { name, prompt, icon in
+        .sheet(isPresented: $appState.newProjectRequested) {
+            NewProjectSheet(isPresented: $appState.newProjectRequested) { name, prompt, icon in
                 let p = Project(name: name, systemPrompt: prompt, icon: icon)
                 chatStore.addProject(p)
                 appState.selectedProjectId = p.id
             }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsSheet(isPresented: $showSettings)
+        .sheet(item: $appState.settingsRequest) { tab in
+            SettingsSheet(tab: tab)
                 .environmentObject(modelStore)
                 .environmentObject(appState)
                 .environmentObject(skillsStore)
@@ -268,25 +265,95 @@ private struct SidebarButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.s) {
                 Image(systemName: icon)
-                    .font(.body)
                     .frame(width: 20)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text(title)
-                    .font(.body)
                 Spacer()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Theme.Space.s + 2)
+            .padding(.vertical, Theme.Space.s - 2)
             .contentShape(Rectangle())
             .background(
-                isHovered && isEnabled ? Color.primary.opacity(0.06) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6)
+                isHovered && isEnabled ? Theme.fillHover : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
             )
         }
         .buttonStyle(.plain)
         .foregroundStyle(isEnabled ? .primary : .tertiary)
         .onHover { isHovered = $0 }
+    }
+}
+
+// The sidebar's main action: filled with the accent, shortcut shown on the right.
+private struct NewChatButton: View {
+    let action: () -> Void
+    @EnvironmentObject var appState: AppState
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let fg = appState.accentColor.readableForeground
+        Button(action: action) {
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "square.and.pencil").accessibilityHidden(true)
+                Text("New Chat").fontWeight(.semibold)
+                Spacer()
+                Text("⌘N").font(.callout).opacity(0.75).accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.vertical, Theme.Space.s)
+            .foregroundStyle(isEnabled ? fg : Color.secondary)
+            .background(isEnabled ? appState.accentColor : Theme.fill,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isEnabled ? "Start a new chat" : "Download a model first")
+    }
+}
+
+// Which model new chats use; opens model management.
+private struct ActiveModelRow: View {
+    @EnvironmentObject var modelStore: LocalModelStore
+    @EnvironmentObject var appState: AppState
+    @State private var isHovered = false
+
+    private var name: String? {
+        modelStore.models.first { $0.path == modelStore.activeModelPath }?.name
+    }
+
+    var body: some View {
+        Button { appState.settingsRequest = .models } label: {
+            HStack(spacing: Theme.Space.s) {
+                ProviderIconView(modelName: name ?? "", size: 16)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name ?? "No model")
+                        .lineLimit(1)
+                    Text(name == nil ? "Download one to start" : "Runs on this Mac")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.Space.s + 2)
+            .padding(.vertical, Theme.Space.s - 2)
+            .background(isHovered ? Theme.fillHover : Color.clear,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .padding(.top, Theme.Space.xs)
+        .accessibilityLabel(name.map { "Model: \($0)" } ?? "No model")
+        .accessibilityHint("Opens model management")
     }
 }
 
@@ -513,33 +580,25 @@ struct ProjectIconPicker: View {
 // MARK: - SettingsSheet
 
 struct SettingsSheet: View {
-    @Binding var isPresented: Bool
     var tab: SettingsView.Tab = .display
-    @EnvironmentObject var modelStore: LocalModelStore
     @EnvironmentObject var appState: AppState
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Settings")
-                    .font(.title3.weight(.semibold))
-                Spacer()
-                Button { isPresented = false } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 8)
-
             SettingsView(tab: tab)
+                .padding(.top, Theme.Space.m)
+            Divider()
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)   // Esc; Return stays free for text fields
+            }
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.vertical, Theme.Space.m)
         }
-        .frame(width: 640, height: 520)
+        .frame(width: 680, height: 560)
+        .tint(appState.accentColor)
     }
 }
 

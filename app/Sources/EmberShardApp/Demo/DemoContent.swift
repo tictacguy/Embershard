@@ -92,6 +92,27 @@ enum DemoContent {
         return (store, main.id)
     }
 
+    /// One chat, selected: either empty, or a question whose reply failed.
+    static func singleChat(failed: Bool) -> (ChatStore, selected: UUID) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("embershard-demo-\(UUID().uuidString)", isDirectory: true)
+        let store = ChatStore(archive: ChatArchive(directory: dir))
+        var c = Chat(modelPath: qwen7b.path)
+        if failed {
+            c.title = "Regex for ISO dates"
+            c.icon = "textformat"
+            var t = Date(timeIntervalSince1970: 1_797_000_000)
+            var u = Message(role: "user", content: "Write a regex that matches ISO 8601 dates like 2026-12-18.")
+            u.timestamp = t; t += 5
+            var r = Message(role: "assistant", content: "", modelName: qwen7b.name)
+            r.timestamp = t
+            r.error = EngineError.modelLoadFailed.localizedDescription
+            c.messages = [u, r]
+        }
+        store.addChat(c)
+        return (store, c.id)
+    }
+
     static func appState(selecting chatId: UUID?) -> AppState {
         let s = AppState(defaults: nil)
         if let chatId { s.openTab(chatId: chatId) }

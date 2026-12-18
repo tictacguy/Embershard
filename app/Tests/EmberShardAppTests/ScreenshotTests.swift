@@ -37,9 +37,18 @@ final class ScreenshotTests: XCTestCase {
                            state: DemoContent.appState(selecting: nil)),
                        size: CGSize(width: 1280, height: 800), dark: dark, name: "welcome-\(suffix)")
 
+            // Not in the README; for reviewing the empty and error states.
+            for failed in [false, true] {
+                let (one, id) = DemoContent.singleChat(failed: failed)
+                try render(app(chats: one, models: DemoContent.modelStore(),
+                               state: DemoContent.appState(selecting: id)),
+                           size: CGSize(width: 1280, height: 800), dark: dark,
+                           name: "\(failed ? "error" : "new-chat")-\(suffix)")
+            }
+
             for tab in [SettingsView.Tab.models, .display] {
-                try render(SettingsSheet(isPresented: .constant(true), tab: tab)
-                            .background(Color(nsColor: .windowBackgroundColor))
+                try render(SettingsSheet(tab: tab)
+                            .background(Theme.canvas)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .environments(chats: chats, models: DemoContent.modelStore(),
                                           state: DemoContent.appState(selecting: nil)),
@@ -100,6 +109,7 @@ private extension View {
             .environmentObject(HFAvatarStore(online: false))
             .environmentObject(ModelDownloader.shared)
             .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.timeZone, TimeZone(identifier: "UTC")!)
             .environment(\.controlActiveState, .key)
     }
 }

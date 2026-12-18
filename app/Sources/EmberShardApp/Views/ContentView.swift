@@ -34,6 +34,8 @@ struct ContentView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .background(Theme.canvas)
+        .tint(appState.accentColor)
         .frame(minWidth: 800, minHeight: 560)
         .alert("Chat history", isPresented: Binding(
             get: { chatStore.storageNotice != nil },
@@ -182,6 +184,7 @@ private struct ChromeTab: View {
             .buttonStyle(.plain)
             .onHover { closeHovered = $0 }
             .opacity(isHovered || isSelected ? 1 : 0)
+            .accessibilityLabel("Close \(title)")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -197,6 +200,8 @@ private struct ChromeTab: View {
         .contentShape(Rectangle())
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .contextMenu {
             Button("Close tab") { onClose() }
             Button("Close other tabs") { onCloseOthers() }
@@ -204,8 +209,10 @@ private struct ChromeTab: View {
     }
 }
 
-// MARK: - WelcomeView (VSCode-style)
+// MARK: - WelcomeView
 
+// Shown when no chat is open. Without a model it walks the user to the first
+// download; with one it offers the main actions with their shortcuts.
 private struct WelcomeView: View {
     @EnvironmentObject var modelStore: LocalModelStore
     @EnvironmentObject var appState: AppState
@@ -217,85 +224,143 @@ private struct WelcomeView: View {
         return img
     }
 
+    private var hasModel: Bool { !modelStore.compatibleModels.isEmpty }
+
     var body: some View {
-        VStack(spacing: 32) {
-            Spacer()
+        ScrollView {
+            VStack(spacing: Theme.Space.xl) {
+                VStack(spacing: Theme.Space.m) {
+                    Group {
+                        if let img = logoImage {
+                            Image(nsImage: img).resizable().renderingMode(.template)
+                                .aspectRatio(contentMode: .fit)
+                        } else {
+                            Image(systemName: "flame").resizable().aspectRatio(contentMode: .fit)
+                        }
+                    }
+                    .frame(width: 56, height: 56)
+                    .foregroundStyle(appState.accentColor)
+                    .accessibilityHidden(true)
 
-            VStack(spacing: 12) {
-                if let img = logoImage {
-                    Image(nsImage: img)
-                        .resizable()
-                        .renderingMode(.template)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 56, height: 56)
-                        .foregroundStyle(.quaternary)
+                    Text("Embershard")
+                        .font(.largeTitle.weight(.semibold))
+                    Text("Private AI that runs on your Mac. Chats are processed and stored here.")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                if hasModel {
+                    VStack(spacing: Theme.Space.xs) {
+                        WelcomeAction(icon: "square.and.pencil", title: "New Chat",
+                                      detail: "Talk to \(activeModelName)", shortcut: "⌘N") {
+                            appState.selectedProjectId = nil
+                            appState.requestNewChat()
+                        }
+                        WelcomeAction(icon: "folder.badge.plus", title: "New Project",
+                                      detail: "Group chats and share one set of instructions", shortcut: "⇧⌘N") {
+                            appState.newProjectRequested = true
+                        }
+                        WelcomeAction(icon: "square.and.arrow.down", title: "Get More Models",
+                                      detail: "Browse models that fit this Mac", shortcut: nil) {
+                            appState.settingsRequest = .models
+                        }
+                        WelcomeAction(icon: "gearshape", title: "Settings",
+                                      detail: "Appearance, generation and hardware", shortcut: "⌘,") {
+                            appState.settingsRequest = .display
+                        }
+                    }
+                    .padding(Theme.Space.s)
+                    .card()
                 } else {
-                    Image(systemName: "flame")
-                        .font(.system(size: 56, weight: .ultraLight))
-                        .foregroundStyle(.quaternary)
-                }
-                Text("Embershard")
-                    .font(.title.weight(.light))
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                WelcomeAction(icon: "square.and.pencil", title: "New Chat", shortcut: "Cmd+N") {
-                    appState.requestNewChat()
-                }
-                .disabled(modelStore.activeModelPath.isEmpty)
-
-                WelcomeAction(icon: "folder.badge.plus", title: "New Project", shortcut: "Cmd+Shift+N") {
-                    // Triggered from sidebar
-                }
-
-                WelcomeAction(icon: "gearshape", title: "Open Settings", shortcut: "Cmd+,") {
-                    // Triggered from sidebar
+                    GetStartedCard { appState.settingsRequest = .models }
                 }
             }
-            .frame(maxWidth: 280)
-
-            if modelStore.activeModelPath.isEmpty {
-                Text("No model loaded. Open Settings to download one.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Spacer()
+            .frame(maxWidth: 520)
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.vertical, Theme.Space.xxl)
+            .frame(maxWidth: .infinity, minHeight: 560)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(Theme.canvas)
+    }
+
+    private var activeModelName: String {
+        modelStore.models.first { $0.path == modelStore.activeModelPath }?.name ?? "your model"
+    }
+}
+
+private struct GetStartedCard: View {
+    let onBrowse: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            Text("Get started").font(.headline)
+            step(1, "Download a model", "Pick one that fits your memory. Downloads come from Hugging Face.")
+            step(2, "Start a chat", "Everything you type is processed on this Mac.")
+            Button(action: onBrowse) {
+                Label("Browse Models", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        }
+        .padding(Theme.Space.xl)
+        .card()
+    }
+
+    private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
+            Text("\(n)")
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .frame(width: 24, height: 24)
+                .background(Theme.fill, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(n): \(title). \(detail)")
     }
 }
 
 private struct WelcomeAction: View {
     let icon: String
     let title: String
-    let shortcut: String
+    let detail: String
+    let shortcut: String?
     let action: () -> Void
 
+    @EnvironmentObject var appState: AppState
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.m) {
                 Image(systemName: icon)
-                    .font(.body)
-                    .frame(width: 20)
-                    .foregroundStyle(.secondary)
-                Text(title)
-                    .font(.body)
+                    .font(.title3)
+                    .frame(width: 28)
+                    .foregroundStyle(appState.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(title).font(.body.weight(.medium))
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text(shortcut)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                if let shortcut {
+                    Text(shortcut)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, Theme.Space.s - 2).padding(.vertical, Theme.Space.xxs)
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.s - 2))
+                        .accessibilityLabel("Shortcut \(shortcut)")
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                isHovered ? Color.primary.opacity(0.04) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6)
-            )
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.vertical, Theme.Space.s + 2)
+            .background(isHovered ? Theme.fillHover : Color.clear,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -328,7 +393,7 @@ struct NewChatSheet: View {
                 typeCard(.standard, "Standard", "bubble.left.fill",
                          "Chat with one model. Toggle Agent for multi-step tasks.")
                 typeCard(.macos, "Pomme", "apple.logo",
-                         "A macOS assistant that is hable to handle tasks on your Mac.", beta: true)
+                         "A macOS assistant that can handle tasks on your Mac.", beta: true)
                 typeCard(.compare, "Arena", "rectangle.split.3x1.fill",
                          "Ask up to 4 models at once.")
             }

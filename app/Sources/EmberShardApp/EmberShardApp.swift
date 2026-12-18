@@ -20,7 +20,6 @@ struct EmberShardApp: App {
                 .environmentObject(updater)
                 .environmentObject(HardwareScanner.shared)
                 .environmentObject(HFAvatarStore.shared)
-                .tint(appState.accentColor)
                 .task { await updater.check() }
         }
         .windowStyle(.hiddenTitleBar)
@@ -29,6 +28,12 @@ struct EmberShardApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { appState.requestNewChat() }
                     .keyboardShortcut("n", modifiers: .command)
+                Button("New Project") { appState.newProjectRequested = true }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { appState.settingsRequest = .display }
+                    .keyboardShortcut(",", modifiers: .command)
             }
         }
     }
@@ -83,7 +88,10 @@ final class AppState: ObservableObject {
     @Published var loadProgress: Double = 0
     @Published var engineLoaded = false
     @Published var newChatRequested = false
-    @Published var accentColor: Color = .blue {
+    @Published var newProjectRequested = false
+    /// Set to open Settings on a tab; the sidebar presents the sheet and clears it.
+    @Published var settingsRequest: SettingsView.Tab?
+    @Published var accentColor: Color = Theme.ember {
         didSet { saveAccentColor() }
     }
 

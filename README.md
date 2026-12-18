@@ -27,6 +27,11 @@ That independence is deliberate, and so is the narrow scope: Embershard runs the
 reports those architectures in its GGUF) and nothing else. It is a focused engine
 checked for numerical parity against the reference, not a drop-in GGUF runner.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="Embershard: a chat with Qwen 2.5 7B, with projects and chats in the sidebar" width="100%">
+</picture>
+
 > Embershard grew out of [ds4](https://github.com/antirez/ds4), which set the
 > template for a small, honest, self-contained native project. ds4 was the
 > inspiration; the engine, app, and writing here are their own thing.
@@ -162,9 +167,29 @@ when you start a new one:
 - **Arena**: ask up to four models the same thing and watch them answer side by
   side, concurrently (two at a time under 32 GB of unified memory, four with more).
 
-Plus a HuggingFace browser restricted to engine-compatible official GGUFs with the
-publisher shown, and an inference panel for context size, max tokens and the full
-sampler.
+Plus a model browser with suggested GGUFs that fit your Mac and search on
+Hugging Face (the screen says when it connects there), and an inference panel for
+context size, max tokens and the full sampler. Light and dark mode, with an accent
+color of your choice.
+
+<table>
+  <tr>
+    <td><img src="docs/images/welcome-light.png" alt="First launch: a two-step guide to download a model and start a chat"></td>
+    <td><img src="docs/images/new-chat-dark.png" alt="A new chat with suggestions, in dark mode"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-models-light.png" alt="Settings, Models: installed models and suggestions that fit this Mac"></td>
+    <td><img src="docs/images/settings-display-dark.png" alt="Settings, Display: theme and accent color, in dark mode"></td>
+  </tr>
+</table>
+
+The screenshots are rendered from the real views with made-up demo data, so they
+can be regenerated after any UI change (no Screen Recording permission needed):
+
+```sh
+cd app
+EMBERSHARD_SCREENSHOTS=../docs/images swift test --filter ScreenshotTests
+```
 
 First launch on another Mac (ad-hoc signed): right-click → Open → Open, or
 `xattr -dr com.apple.quarantine /path/to/Embershard.app`.
