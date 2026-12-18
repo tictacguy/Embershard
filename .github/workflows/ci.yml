@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # Standard arm64 runner (free for public repositories).
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true   # llama.cpp at the commit recorded in vendor/llama.cpp
+
+      - name: Build engine, CLI and tests
+        run: |
+          cmake -B build -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+
+      - name: Tests (no model downloads)
+        run: ctest --test-dir build -R '^es_' --output-on-failure
+
+      - name: Bridge header in sync with the engine
+        run: cmp include/es_api.h app/Sources/EmberShardBridge/include/es_api.h
+
+      - name: Build the app
+        working-directory: app
+        run: swift build -c release
+
+      - name: App tests (no models, no network; screenshots skipped)
+        working-directory: app
+        run: swift test

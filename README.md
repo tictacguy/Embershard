@@ -106,10 +106,11 @@ min-p, repeat penalty and seed are applied on the host.
 ## Building from source
 
 You need macOS 14+ on Apple Silicon, CMake 3.20+, the Xcode command-line tools,
-and a `llama.cpp` checkout under `vendor/` (for `ggml` and the Metal backend).
+and `llama.cpp` under `vendor/` (for `ggml` and the Metal backend), at the
+commit this repository pins:
 
 ```sh
-git clone --depth 1 https://github.com/ggerganov/llama.cpp.git vendor/llama.cpp
+git submodule update --init --depth 1 vendor/llama.cpp
 
 cmake -B build -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(sysctl -n hw.ncpu)
@@ -124,6 +125,10 @@ tok_test     tokenizer parity gate vs llama.cpp
 gen_gx       standalone multi-turn generation, links ggml only (no libllama)
 test_engine  agent/orchestrator integration test
 ```
+
+Tests that need no model (the GGUF loader, and tokenizer parity on llama.cpp's
+vocabulary-only GGUFs) run with `ctest --test-dir build -R '^es_'`. CI runs them
+on every pull request, together with the app build and `swift test`.
 
 ## Checking parity
 
@@ -171,6 +176,11 @@ when you start a new one:
 - **Arena**: ask up to four models the same thing and watch them answer side by
   side, concurrently (two at a time under 32 GB of unified memory, four with more).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arena-dark.png">
+  <img src="docs/images/arena-light.png" alt="Arena: three local models answer the same question side by side" width="100%">
+</picture>
+
 Plus a model browser with suggested GGUFs that fit your Mac and search on
 Hugging Face (the screen says when it connects there), and an inference panel for
 context size, max tokens and the full sampler. Light and dark mode, with an accent
@@ -204,8 +214,13 @@ Because this is a Mac-only app, Pomme lets the local model actually *do* things 
 your machine. You describe one task in plain language and the model's only job is
 to pick the right tool; everything else (the filesystem work, the summaries) is
 plain Swift, so it stays predictable and doesn't hallucinate results. Anything that
-changes your files is shown as a **preview you accept, decline, or adjust** (à la
+changes your files is shown as a **preview you accept or decline** (à la
 Claude Code) before it runs, and deletes only ever go to the **Trash**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/pomme-review-dark.png">
+  <img src="docs/images/pomme-review-light.png" alt="Pomme asks before moving four old downloads to the Trash, listing each file" width="560">
+</picture>
 
 The tools: find files by name, biggest files (in a folder or across the whole Mac),
 where your space is going, recently-changed files, a heuristic threat scan, the

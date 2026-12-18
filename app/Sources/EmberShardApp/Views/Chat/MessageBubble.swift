@@ -75,7 +75,7 @@ struct MessageBubble: View {
 }
 
 // A failed reply: what went wrong, and a way to try again.
-private struct ErrorCallout: View {
+struct ErrorCallout: View {
     let text: String
     let onRetry: (() -> Void)?
 

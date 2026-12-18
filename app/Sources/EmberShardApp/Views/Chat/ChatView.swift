@@ -667,7 +667,7 @@ extension Int {
 }
 
 // One starting point in an empty chat.
-private struct SuggestionButton: View {
+struct SuggestionButton: View {
     let icon: String
     let title: String
     let action: () -> Void

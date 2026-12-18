@@ -144,7 +144,7 @@ struct SidebarView: View {
                 .padding(.vertical, Theme.Space.m)
             }
         }
-        .confirmationDialog("Delete \(picked.count) item(s)?",
+        .confirmationDialog("Delete \(picked.count == 1 ? "1 item" : "\(picked.count) items")?",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deletePicked() }
             Button("Cancel", role: .cancel) {}
