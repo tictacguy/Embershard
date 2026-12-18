@@ -9,25 +9,22 @@ struct MessageBubble: View {
 
     var isUser: Bool { message.role == "user" }
 
-    private func contextColor(_ fraction: Double) -> Color {
-        if fraction < 0.5 { return .green }
-        if fraction < 0.8 { return .orange }
-        return .red
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            if isUser { Spacer(minLength: 80) }
+            if isUser { Spacer(minLength: 96) }
 
-            VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-                // Role label with provider icon
-                HStack(spacing: 5) {
-                    if !isUser {
-                        ProviderIconView(modelName: modelName, size: 16)
+            VStack(alignment: isUser ? .trailing : .leading, spacing: Theme.Space.s) {
+                if !isUser {
+                    HStack(spacing: Theme.Space.s) {
+                        ProviderIconView(modelName: modelName, size: 18)
+                            .accessibilityHidden(true)
+                        Text(modelName)
+                            .font(.subheadline.weight(.semibold))
+                        Text(message.timestamp, format: .dateTime.hour().minute())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Text(isUser ? "You" : modelName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
                 }
 
                 // Agentic pipeline steps (planner / executor), collapsed by default
@@ -36,56 +33,72 @@ struct MessageBubble: View {
                                    activeStage: message.isStreaming ? message.agentStageName : nil)
                 }
 
-                // Reasoning (<think>) — collapsible; auto-open while still thinking.
+                // Reasoning (<think>): collapsible, open while still thinking.
                 if !isUser && !message.reasoning.isEmpty {
                     ReasoningView(text: message.reasoning,
                                   thinking: message.isStreaming && message.content.isEmpty)
                 }
 
-                // Bubble content
                 BubbleContent(message: message, isUser: isUser, bubbleColor: appState.accentColor)
 
-                // Action buttons for completed assistant messages
+                if !isUser && !message.error.isEmpty {
+                    ErrorCallout(text: message.error, onRetry: message.isStreaming ? nil : onRegenerate)
+                }
+
+                // Actions for a finished reply
                 if !isUser && !message.isStreaming && !message.content.isEmpty {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Space.xs) {
                         MessageActionButton(title: "Copy", icon: "doc.on.doc") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(message.content, forType: .string)
                         }
-
                         if let onRegenerate {
                             MessageActionButton(title: "Regenerate", icon: "arrow.counterclockwise") {
                                 onRegenerate()
                             }
                         }
-
-                        // Token info (configurable)
                         if showTokenInfo && message.tokenCount > 0 {
-                            HStack(spacing: 6) {
-                                ZStack {
-                                    Circle()
-                                        .stroke(Color.secondary.opacity(0.2), lineWidth: 2)
-                                    Circle()
-                                        .trim(from: 0, to: message.contextFraction)
-                                        .stroke(contextColor(message.contextFraction), lineWidth: 2)
-                                        .rotationEffect(.degrees(-90))
-                                }
-                                .frame(width: 14, height: 14)
-
-                                Text("\(message.tokenCount) tokens")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
+                            ContextUsageBadge(tokenCount: message.tokenCount,
+                                              contextFraction: message.contextFraction)
+                                .padding(.leading, Theme.Space.s)
                         }
                     }
-                    .padding(.top, 2)
+                    .padding(.leading, -Theme.Space.s)   // align the first label with the text
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
 
-            if !isUser { Spacer(minLength: 80) }
+            if !isUser { Spacer(minLength: 0) }
         }
+        .padding(.vertical, Theme.Space.s)
+    }
+}
+
+// A failed reply: what went wrong, and a way to try again.
+private struct ErrorCallout: View {
+    let text: String
+    let onRetry: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Theme.Space.s)
+            if let onRetry {
+                Button("Try Again", action: onRetry)
+                    .controlSize(.small)
+            }
+        }
+        .padding(Theme.Space.m)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
+            .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Error: \(text)")
     }
 }
 
@@ -101,13 +114,13 @@ private struct MessageActionButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.subheadline)
-                .foregroundStyle(isHovered ? .primary : .tertiary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .font(.callout)
+                .foregroundStyle(isHovered ? .primary : .secondary)
+                .padding(.horizontal, Theme.Space.s)
+                .padding(.vertical, Theme.Space.xs)
                 .background(
-                    isHovered ? Color.primary.opacity(0.06) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6)
+                    isHovered ? Theme.fillHover : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
                 )
         }
         .buttonStyle(.plain)
@@ -134,39 +147,30 @@ private struct BubbleContent: View {
             if isUser {
                 Text(message.content)
                     .font(.body)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(bubbleColor, in: RoundedRectangle(cornerRadius: 18))
-                    .foregroundStyle(.white)
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.vertical, Theme.Space.s + 2)
+                    .background(bubbleColor, in: RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+                    .foregroundStyle(bubbleColor.readableForeground)
+                    .accessibilityLabel("You: \(message.content)")
             } else if showPlanningCardOnly {
                 // The prominent Planning card (rendered above) is the sole visible
                 // element while the planner works — no empty answer bubble.
                 EmptyView()
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    if message.content.isEmpty && message.isStreaming {
-                        HStack(spacing: 8) {
-                            TypingIndicator()
-                            if let stage = message.agentStageName {
-                                Text(stage)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                    } else {
-                        MarkdownText(message.content)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
+                // Replies sit on the page without a box: easier to read at length.
+                if message.content.isEmpty && message.isStreaming {
+                    HStack(spacing: Theme.Space.s) {
+                        TypingIndicator()
+                        Text(message.agentStageName ?? "Thinking…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, Theme.Space.xs)
+                    .accessibilityElement(children: .combine)
+                } else if !message.content.isEmpty {
+                    MarkdownText(message.content)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .background(Color(NSColor.controlBackgroundColor),
-                             in: RoundedRectangle(cornerRadius: 18))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18)
-                        .stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5)
-                )
             }
         }
         .textSelection(.enabled)

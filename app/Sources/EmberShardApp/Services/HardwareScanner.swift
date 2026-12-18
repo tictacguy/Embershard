@@ -28,7 +28,8 @@ final class HardwareScanner: ObservableObject {
 
     @Published private(set) var info: HardwareInfo?
 
-    private init() {}
+    /// `info` is for previews and screenshots; the app scans the real machine.
+    init(info: HardwareInfo? = nil) { self.info = info }
 
     func scan() {
         let raw = es_get_hw_info()

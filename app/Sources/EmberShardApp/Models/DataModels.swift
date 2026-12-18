@@ -22,13 +22,14 @@ struct Message: Codable, Identifiable {
     var agentSteps: [AgentStep] = [] // intermediate planner/executor output (agent mode)
     var fileResults: [String] = []   // file paths surfaced by a macOS-helper tool (reveal in Finder)
     var reasoning: String = ""       // <think> chain-of-thought, shown collapsibly
+    var error: String = ""           // why the reply failed, shown under it with Try Again
 
     // Transient — not persisted, reset on load
     var isStreaming: Bool = false
     var agentStageName: String? = nil  // "Planning…" / "Executing…" / "Reviewing…" during agent mode
 
     enum CodingKeys: String, CodingKey {
-        case id, role, content, timestamp, modelName, tokenCount, contextFraction, agentSteps, fileResults, reasoning
+        case id, role, content, timestamp, modelName, tokenCount, contextFraction, agentSteps, fileResults, reasoning, error
     }
 
     init(role: String, content: String = "", modelName: String = "") {
@@ -49,6 +50,7 @@ struct Message: Codable, Identifiable {
         agentSteps     = (try? c.decode([AgentStep].self, forKey: .agentSteps)) ?? []
         fileResults    = (try? c.decode([String].self, forKey: .fileResults)) ?? []
         reasoning      = (try? c.decode(String.self, forKey: .reasoning)) ?? ""
+        error          = (try? c.decode(String.self, forKey: .error)) ?? ""
     }
 }
 
@@ -157,13 +159,15 @@ struct Skill: Codable, Identifiable, Hashable {
 // MARK: - SkillsStore
 
 final class SkillsStore: ObservableObject {
-    static let shared = SkillsStore()
+    static let shared = SkillsStore(defaults: .standard)
 
     private let key = "es_skills"
+    private let defaults: UserDefaults?   // nil: in memory only (previews, screenshots)
 
     @Published private(set) var skills: [Skill] = []
 
-    private init() {
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
         loadBuiltIn()
         loadUser()
     }
@@ -386,7 +390,7 @@ Ask which mode the user wants, or choose the most fitting one automatically. Aft
     }
 
     private func loadUser() {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults?.data(forKey: key),
               let user = try? JSONDecoder().decode([Skill].self, from: data) else { return }
         let existingIds = Set(skills.map { $0.id })
         skills.append(contentsOf: user.filter { !existingIds.contains($0.id) })
@@ -395,7 +399,7 @@ Ask which mode the user wants, or choose the most fitting one automatically. Aft
     private func saveUser() {
         let user = skills.filter { !$0.isBuiltIn }
         if let data = try? JSONEncoder().encode(user) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults?.set(data, forKey: key)
         }
     }
 }
@@ -403,7 +407,7 @@ Ask which mode the user wants, or choose the most fitting one automatically. Aft
 // MARK: - ChatStore
 
 final class ChatStore: ObservableObject {
-    static let shared = ChatStore()
+    static let shared = ChatStore(archive: ChatArchive(directory: defaultDirectory))
 
     @Published private(set) var projects: [Project] = []
     @Published private(set) var chats: [Chat] = []
@@ -412,9 +416,13 @@ final class ChatStore: ObservableObject {
 
     private let archive: ChatArchive
 
-    private init() {
+    private static var defaultDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        archive = ChatArchive(directory: base.appendingPathComponent("Embershard", isDirectory: true))
+        return base.appendingPathComponent("Embershard", isDirectory: true)
+    }
+
+    init(archive: ChatArchive) {
+        self.archive = archive
         load()
     }
 
@@ -608,6 +616,13 @@ final class ChatStore: ObservableObject {
         chats[cidx].messages[midx].fileResults = paths
     }
 
+    /// Records why a reply failed; finishMessage saves it.
+    func setMessageError(id msgId: UUID, inChatId chatId: UUID, error: String) {
+        guard let cidx = chats.firstIndex(where: { $0.id == chatId }),
+              let midx = chats[cidx].messages.firstIndex(where: { $0.id == msgId }) else { return }
+        chats[cidx].messages[midx].error = error
+    }
+
     func finishMessage(id msgId: UUID, inChatId chatId: UUID,
                        tokenCount: Int = 0, contextFraction: Double = 0) {
         guard let cidx = chats.firstIndex(where: { $0.id == chatId }),
@@ -683,22 +698,24 @@ struct LocalModel: Codable, Identifiable, Hashable {
 // MARK: - LocalModelStore
 
 final class LocalModelStore: ObservableObject {
-    static let shared = LocalModelStore()
+    static let shared = LocalModelStore(defaults: .standard)
 
     private let modelsKey = "es_local_models"
     private let activeKey = "es_active_model"
+    private let defaults: UserDefaults?   // nil: in memory only (previews, screenshots)
 
     @Published private(set) var models: [LocalModel] = []
     @Published private(set) var activeModelPath: String = ""
     @Published private(set) var archByPath: [String: String] = [:]   // path -> arch (runtime)
 
-    private init() {
-        if let data    = UserDefaults.standard.data(forKey: modelsKey),
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        if let data    = defaults.data(forKey: modelsKey),
            let decoded = try? JSONDecoder().decode([LocalModel].self, from: data) {
             models = decoded
         }
         refreshArchs()
-        activeModelPath = UserDefaults.standard.string(forKey: activeKey) ?? ""
+        activeModelPath = defaults.string(forKey: activeKey) ?? ""
 
         // Active model must exist AND be compatible with the native engine.
         let activeOK = !activeModelPath.isEmpty
@@ -708,6 +725,15 @@ final class LocalModelStore: ObservableObject {
             activeModelPath = compatibleModels.first(where: { FileManager.default.fileExists(atPath: $0.path) })?.path ?? ""
             persistActive()
         }
+    }
+
+    /// In-memory store with the given models and architectures; reads and writes
+    /// nothing (previews, screenshots).
+    init(models: [LocalModel], archs: [String: String], activePath: String) {
+        defaults = nil
+        self.models = models
+        archByPath = archs
+        activeModelPath = activePath
     }
 
     // MARK: Native-engine compatibility (es_gx supports llama / qwen2)
@@ -730,6 +756,11 @@ final class LocalModelStore: ObservableObject {
             if !FileManager.default.fileExists(atPath: p) { return false }
         }
         return true
+    }
+
+    /// The installed copy of a catalog entry, if any (finished downloads are added here).
+    func installed(_ entry: HFModelEntry) -> LocalModel? {
+        models.first { $0.path.contains(entry.filename) || $0.name.lowercased().contains(entry.name.lowercased()) }
     }
 
     // Usable by the native engine: compatible arch AND (if sharded) complete.
@@ -767,8 +798,8 @@ final class LocalModelStore: ObservableObject {
     func remove(_ model: LocalModel) {
         models.removeAll { $0.id == model.id }
         if activeModelPath == model.path { activeModelPath = ""; persistActive() }
-        // Delete model file from disk
-        try? FileManager.default.removeItem(atPath: model.path)
+        // Delete the model file from disk (never for an in-memory store).
+        if defaults != nil { try? FileManager.default.removeItem(atPath: model.path) }
         persist()
     }
 
@@ -779,11 +810,11 @@ final class LocalModelStore: ObservableObject {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(models) {
-            UserDefaults.standard.set(data, forKey: modelsKey)
+            defaults?.set(data, forKey: modelsKey)
         }
     }
 
     private func persistActive() {
-        UserDefaults.standard.set(activeModelPath, forKey: activeKey)
+        defaults?.set(activeModelPath, forKey: activeKey)
     }
 }

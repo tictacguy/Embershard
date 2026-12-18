@@ -349,7 +349,7 @@ struct MacHelperChatView: View {
             chatStore.setAgentStage(msgId: msgId, inChatId: chatId, stageName: nil)
             chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "✓ \(applied(plan, n))")
         case .decline:
-            chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "Okay — I won't make that change.")
+            chatStore.appendToMessage(id: msgId, inChatId: chatId, piece: "Okay, I won't make that change.")
         }
     }
 
