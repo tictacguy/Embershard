@@ -43,7 +43,7 @@ struct ChatView: View {
             .frame(width: 36, height: 36)
             .foregroundStyle(appState.accentColor)
             .accessibilityHidden(true)
-            Text("What can I help with?")
+            Text("Start a conversation")
                 .font(.title2.weight(.semibold))
             Text("\(activeModelName) runs on this Mac. Nothing you type leaves it.")
                 .font(.callout)

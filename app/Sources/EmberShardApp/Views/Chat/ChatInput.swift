@@ -221,7 +221,7 @@ struct ChatInputView: View {
             )
             .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
 
-            Text("Models can make mistakes. Check important information.")
+            Text("Answers are generated on this Mac and can be wrong.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, Theme.Space.s - 2)
