@@ -82,14 +82,15 @@ struct ContextUsageBadge: View {
     let contextFraction: Double
     var body: some View {
         HStack(spacing: 6) {
-            ZStack {
-                Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 2)
-                Circle()
-                    .trim(from: 0, to: contextFraction)
-                    .stroke(EngineUI.contextColor(contextFraction), lineWidth: 2)
-                    .rotationEffect(.degrees(-90))
+            // A short bar, not a ring: a nearly empty ring reads as a loading
+            // spinner. The fill never drops below a sliver, so it reads as a gauge.
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.25))
+                Capsule()
+                    .fill(EngineUI.contextColor(contextFraction))
+                    .frame(width: max(2, 18 * min(max(contextFraction, 0), 1)))
             }
-            .frame(width: 12, height: 12)
+            .frame(width: 18, height: 4)
             .accessibilityHidden(true)
             Text("\(tokenCount) tokens")
                 .font(.caption).foregroundStyle(.secondary)
